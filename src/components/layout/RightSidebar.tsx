@@ -4,6 +4,7 @@
  * - 编辑时 hover 目录显示 ＋ 可新建子目录（便签自动移入）
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { MOD_LABEL } from "../../core/platform";
 import {
   ArrowLeft,
   ChevronsRight,
@@ -380,7 +381,7 @@ export function RightSidebar() {
         <div className="flex items-center gap-0.5">
           <button
             className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-            title="新建便签（当前目录）(Ctrl+N)"
+            title={`新建便签（当前目录）(${MOD_LABEL}+N)`}
             onClick={() => void createBlankNote(currentDir)}
           >
             <Plus size={13} />
@@ -388,7 +389,7 @@ export function RightSidebar() {
           <button
             className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600"
             onClick={() => setSidebar("right", false)}
-            title="收起 (Ctrl+Shift+N)"
+            title={`收起 (${MOD_LABEL}+Shift+N)`}
           >
             <ChevronsRight size={13} />
           </button>

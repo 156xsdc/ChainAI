@@ -4,6 +4,7 @@
 import { Component, useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChatStore } from "./store/chatStore";
+import { isModPressed } from "./core/platform";
 import { useUIStore } from "./store/uiStore";
 import { ChatArea } from "./components/chat/ChatArea";
 import { Rail } from "./components/layout/Rail";
@@ -44,25 +45,26 @@ export default function App() {
           e.preventDefault();
           ui.setGraphFullscreen(false);
         }
-      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "f") {
+        // 修饰键按平台自适应：macOS 用 ⌘，其他平台用 Ctrl
+      } else if (isModPressed(e) && e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         ui.setGraphFullscreen(!ui.graphFullscreen);
-      } else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "b") {
+      } else if (isModPressed(e) && !e.shiftKey && e.key.toLowerCase() === "b") {
         e.preventDefault();
         ui.toggleLeftPanel("graph");
-      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
+      } else if (isModPressed(e) && e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         ui.setSidebar("right", !ui.rightExpanded);
-      } else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "n") {
+      } else if (isModPressed(e) && !e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         void useChatStore.getState().createBlankNote();
-      } else if (e.ctrlKey && e.key.toLowerCase() === "e") {
+      } else if (isModPressed(e) && e.key.toLowerCase() === "e") {
         e.preventDefault();
         void useChatStore.getState().exportData();
-      } else if (e.ctrlKey && e.key.toLowerCase() === "i") {
+      } else if (isModPressed(e) && e.key.toLowerCase() === "i") {
         e.preventDefault();
         void useChatStore.getState().importData();
-      } else if (e.ctrlKey && e.key.toLowerCase() === "p") {
+      } else if (isModPressed(e) && e.key.toLowerCase() === "p") {
         e.preventDefault();
         ui.setSearchOpen(!ui.searchOpen);
       }

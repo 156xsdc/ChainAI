@@ -1,11 +1,12 @@
 {
   "name": "chainai",
   "private": true,
-  "version": "0.0.12",
+  "version": "0.0.13",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:mac": "tauri build --bundles dmg",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",

@@ -30,21 +30,35 @@ fn copy_file(src: String, dst: String) -> Result<(), String> {
 }
 
 /// 应用数据目录：
-/// - 安装版（release）：可执行文件所在目录（安装路径，数据随程序走）
-/// - 开发版（debug）：系统应用数据目录（避免 cargo clean 误删数据）
+/// - macOS：系统标准位置 ~/Library/Application Support/<identifier>。
+///   `.app` 是目录包，往里写数据会破坏代码签名，且 /Applications 常需管理员权限，
+///   所以 macOS 上不使用"数据随程序走"。
+/// - Windows 安装版（release）：可执行文件所在目录（数据随程序走）
+/// - Windows 开发版（debug）：系统应用数据目录（避免 cargo clean 误删数据）
 #[tauri::command]
 fn app_data_dir(app: tauri::AppHandle) -> Result<String, String> {
-    if cfg!(debug_assertions) {
+    #[cfg(target_os = "macos")]
+    {
         app.path()
             .app_config_dir()
             .map(|p| p.to_string_lossy().to_string())
             .map_err(|e| e.to_string())
-    } else {
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .map(|d| d.to_string_lossy().to_string())
-            .ok_or_else(|| "无法确定可执行文件目录".to_string())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        if cfg!(debug_assertions) {
+            app.path()
+                .app_config_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .map_err(|e| e.to_string())
+        } else {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .map(|d| d.to_string_lossy().to_string())
+                .ok_or_else(|| "无法确定可执行文件目录".to_string())
+        }
     }
 }
 

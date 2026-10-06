@@ -14,6 +14,7 @@ import {
   TreePine,
   X,
 } from "lucide-react";
+import { MOD_LABEL } from "../../core/platform";
 import { useUIStore } from "../../store/uiStore";
 import { useChatStore } from "../../store/chatStore";
 import { useGraphStore } from "../../store/graphStore";
@@ -235,7 +236,7 @@ export function GraphPanel({ flexible = false }: { flexible?: boolean }) {
           </button>
           <button
             className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-            title="全屏 (Ctrl+Shift+F)"
+            title={`全屏 (${MOD_LABEL}+Shift+F)`}
             onClick={() => setGraphFullscreen(true)}
           >
             <Maximize2 size={13} />

@@ -2,6 +2,29 @@
 
 项目代号 ChainAI，产品名「通途」（学海无涯，大道通途）—— 树状对话 AI 桌面应用。
 
+## [0.0.13] - 2026-09-15 — macOS 适配（可在 Mac 上打包 dmg）
+
+### 新增
+
+- **macOS 支持**：在 Mac 上执行 `npm run build:mac` 即可产出 `.dmg`（自用无需签名 / 公证）
+- **数据目录按平台自适应**
+  - macOS → `~/Library/Application Support/com.16576.chainai/`（`chainai.db` / `notes/` / `backups/`）。
+    原因：`.app` 是目录包，往里写数据会破坏代码签名，且 `/Applications` 常需管理员权限
+  - Windows → 行为完全不变（数据随程序走：安装版写在安装目录，开发版写在 AppData）
+- **快捷键按平台自适应**：macOS 使用 ⌘（`Meta`），Windows / Linux 仍为 Ctrl；
+  界面提示文案（全屏 / 便签板 / 新建便签 / 备份导入导出）同步显示 ⌘
+  新增 `src/core/platform.ts`（`IS_MAC` / `MOD_LABEL` / `isModPressed`）
+
+### 变更
+
+- `package.json` 增加脚本 `build:mac` = `tauri build --bundles dmg`
+  （`bundle.targets` 仍保留 `nsis`，Mac 上用 `--bundles dmg` 覆盖，不影响 Windows 打包）
+
+### 测试
+
+- 新增平台修饰键单测（macOS ⌘ / Windows Ctrl / 双修饰键 / 提示文案）
+- 共 **155 个测试**通过；`tsc` 零错误；Windows 生产构建通过
+
 ## [0.0.12] - 2026-09-15 — 「上级」改为跳回分叉点（修正 0.0.11 的语义偏差）
 
 ### 变更

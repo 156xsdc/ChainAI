@@ -4,6 +4,7 @@
  * - 右侧：便签板展开按钮
  */
 import { Star, StickyNote, TreePine } from "lucide-react";
+import { MOD_LABEL } from "../../core/platform";
 import { useUIStore } from "../../store/uiStore";
 
 interface RailProps {
@@ -46,7 +47,7 @@ export function Rail({ side }: RailProps) {
       <div className="mt-2">
         <RailIcon
           icon={<StickyNote size={16} strokeWidth={1.6} />}
-          title="便签板 (Ctrl+Shift+N)"
+          title={`便签板 (${MOD_LABEL}+Shift+N)`}
           active={rightExpanded}
           onClick={() => setSidebar("right", !rightExpanded)}
         />

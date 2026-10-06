@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Check, Download, FolderOpen, Plus, RefreshCw, Trash2, Upload, Trash } from "lucide-react";
+import { MOD_LABEL } from "../../core/platform";
 import { providerManager } from "../../core/ai/manager";
 import type { ProviderConfig, ProviderId } from "../../core/ai/types";
 import {
@@ -456,7 +457,7 @@ export function SettingsDialog({
               数据管理
             </span>
             <span className="truncate whitespace-nowrap text-right text-[10px] text-neutral-300">
-              完整备份 / 覆盖恢复（Ctrl+E 导出 · Ctrl+I 导入）
+              完整备份 / 覆盖恢复（{MOD_LABEL}+E 导出 · {MOD_LABEL}+I 导入）
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">

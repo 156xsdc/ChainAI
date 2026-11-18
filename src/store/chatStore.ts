@@ -34,6 +34,11 @@ import { confirmDialog } from "./dialogStore";
 import type { Note } from "../core/db";
 import { TreeService } from "../core/tree/treeService";
 import { getBranchLabel } from "../core/tree/branchLabel";
+import {
+  isAutoTreeName,
+  treeNameFromMessage,
+  uniqueTreeName,
+} from "../core/tree/treeName";
 import type { Tree } from "../core/db/repositories/treeRepo";
 import {
   initAppDatabase,
@@ -479,6 +484,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     // 发送已受理：立即清除输入框引用（节点已持久化 quote，消息流会显示）
     set({ quote: null });
+
+    // 新树自动命名：树名仍是占位名（默认树 / 新树）时，用这条消息的前 5 个字命名，
+    // 否则多棵树都叫「默认树」，切换树菜单里分不清（看起来像被覆盖）
+    if (treeId) {
+      try {
+        const treeRow = await repos.trees.getById(treeId);
+        if (treeRow && isAutoTreeName(treeRow.name)) {
+          const wanted = treeNameFromMessage(trimmed);
+          if (wanted) {
+            const others = (await repos.trees.list())
+              .filter((t) => t.id !== treeId)
+              .map((t) => t.name);
+            await repos.trees.rename(treeId, uniqueTreeName(wanted, others));
+            set({ trees: await repos.trees.list() });
+          }
+        }
+      } catch {
+        // 命名失败不影响发送
+      }
+    }
 
     await repos.settings.set(`chat.currentNodeId.${treeId}`, nodeId);
 

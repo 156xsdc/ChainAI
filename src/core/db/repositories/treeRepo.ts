@@ -4,6 +4,7 @@
  */
 import type { SqlBackend } from "../backend";
 import { newId, now } from "../util";
+import { uniqueTreeName } from "../../tree/treeName";
 import type { TreeInheritMode } from "../types";
 
 export interface Tree {
@@ -33,13 +34,16 @@ export class TreeRepository {
     const ts = now();
     const mode = opts.inheritMode ?? "count";
     const count = opts.inheritCount ?? (mode === "count" ? 5 : 0);
+    // 重名追加序号：切换树菜单里不会出现两行一模一样（看起来像"被覆盖"）
+    const existing = (await this.list()).map((t) => t.name);
+    const name = uniqueTreeName(opts.name ?? "新树", existing);
     await this.db.execute(
       `INSERT INTO trees (id, name, inherit_mode, inherit_count, created_at) VALUES (?, ?, ?, ?, ?)`,
-      [id, opts.name ?? "新树", mode, count, ts]
+      [id, name, mode, count, ts]
     );
     return {
       id,
-      name: opts.name ?? "新树",
+      name,
       inheritMode: mode,
       inheritCount: count,
       createdAt: ts,

@@ -992,6 +992,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const trees = await repos.trees.list();
     const next =
       trees[0] ?? (await repos.trees.create("默认树"));
+    // 该树的节点（含刚软删除、在回收站里的）改挂到“下一棵树”：
+    // SQLite 默认不启用外键，删树时 ON DELETE CASCADE 不生效，
+    // 否则这些节点会变成孤儿（树状图里看不见、回收站恢复后也看不见）
+    await repos.trees.rehomeNodes(treeId, next.id);
     await repos.settings.set("chat.currentTreeId", next.id);
     set({ currentTreeId: next.id, currentNodeId: null, trees });
     await get().refreshPath();

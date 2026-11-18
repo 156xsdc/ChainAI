@@ -156,6 +156,20 @@ export async function initSchema(db: SqlBackend): Promise<void> {
       [firstTree[0].id]
     );
   }
+  // 迁移：修复孤儿节点（tree_id 指向已不存在的树）
+  // SQLite 默认不启用外键，旧版本删树时 `nodes.tree_id` 的 ON DELETE CASCADE 并未生效，
+  // 于是节点变成孤儿：树状图、切换树里都看不见，回收站恢复后同样看不见。
+  try {
+    await db.execute(
+      `UPDATE nodes SET tree_id = (
+         SELECT t.id FROM trees t ORDER BY t.created_at ASC, t.rowid ASC LIMIT 1
+       )
+       WHERE tree_id IS NOT NULL AND tree_id <> ''
+         AND tree_id NOT IN (SELECT id FROM trees)`
+    );
+  } catch {
+    // 忽略
+  }
   // 迁移：把已有便签的分类目录同步到 directories 表（幂等）
   const noteCats = await db.select<{ category: string }>(
     `SELECT DISTINCT category FROM notes WHERE category != ''`

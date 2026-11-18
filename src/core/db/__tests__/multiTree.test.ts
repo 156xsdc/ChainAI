@@ -9,6 +9,7 @@
  * 4. 同一节点重复收藏不应产生重复记录
  */
 import { describe, expect, it } from "vitest";
+import { initSchema } from "../index";
 import { createTestDb } from "./helpers";
 import { importMarkdownAsTree } from "../../importExport/markdown";
 import { TreeService } from "../../tree/treeService";
@@ -78,6 +79,78 @@ describe("多树场景", () => {
     // 恢复后 n2 仍应通过边连接到活跃节点（不应是孤立点）
     const edges = await repos.nodes.getAllActiveEdges(tree.id);
     expect(edges.length).toBeGreaterThan(0);
+  });
+
+  it("删树后节点不再成为孤儿（改挂到下一棵树，tree_id 始终指向存在的树）", async () => {
+    const repos = await createTestDb();
+    // 生产环境（tauri-plugin-sql）默认不启用外键，删树不会级联删节点；
+    // 测试库（better-sqlite3）默认开启，这里关掉以复刻真实环境
+    await repos.backend.execute("PRAGMA foreign_keys = OFF");
+    const treeA = await repos.trees.create("树A");
+    const treeB = await repos.trees.create("树B");
+    const n1 = await repos.nodes.createNode({ question: "旧树里的对话", treeId: treeA.id });
+    const n2 = await repos.nodes.createNode({ question: "子节点", treeId: treeA.id });
+    await repos.nodes.addEdge(n1.id, n2.id, "inherit");
+
+    // 复刻 chatStore.deleteTree：软删除 + 回收站 + 删树 + 改挂节点
+    await repos.nodes.softDeleteMany([n1.id, n2.id]);
+    await repos.recycleBin.addMany([n1.id, n2.id]);
+    await repos.trees.remove(treeA.id);
+    await repos.trees.rehomeNodes(treeA.id, treeB.id);
+
+    // 节点都挂到了存活的树上（不再指向已删除的树A）
+    const list = await repos.trees.list();
+    const treeIds = list.map((t) => t.id);
+    const orphanCheck = await repos.backend.select<{ c: number }>(
+      `SELECT COUNT(*) c FROM nodes WHERE tree_id NOT IN (SELECT id FROM trees)`
+    );
+    expect(orphanCheck[0].c).toBe(0);
+    expect(treeIds).toContain(treeB.id);
+
+    // 从回收站恢复：能重新出现在存活树的图数据里
+    await repos.recycleBin.restore(n1.id, treeB.id);
+    const active = await repos.nodes.getAllActive(treeB.id);
+    expect(active.map((n) => n.id)).toEqual(expect.arrayContaining([n1.id, n2.id]));
+    // 树状图连线也在（两节点仍连在一起）
+    const edges = await repos.nodes.getAllActiveEdges(treeB.id);
+    expect(edges.length).toBeGreaterThan(0);
+  });
+
+  it("回收站恢复孤儿节点（所属树已不存在）时自动挂到可用树", async () => {
+    const repos = await createTestDb();
+    await repos.backend.execute("PRAGMA foreign_keys = OFF");
+    const tree = await repos.trees.create("树A");
+    const node = await repos.nodes.createNode({ question: "孤儿", treeId: tree.id });
+    await repos.nodes.softDeleteNode(node.id);
+    await repos.recycleBin.add(node.id);
+    // 直接删掉树行（模拟旧版本删树：FK 级联未生效，节点成孤儿）
+    await repos.trees.remove(tree.id);
+    const other = await repos.trees.create("树B");
+
+    await repos.recycleBin.restore(node.id, other.id);
+
+    const restored = await repos.nodes.getNode(node.id);
+    expect(restored?.isActive).toBe(true);
+    expect(restored?.treeId).toBe(other.id);
+    expect((await repos.nodes.getAllActive(other.id)).map((n) => n.id)).toContain(node.id);
+  });
+
+  it("initSchema 会修复历史遗留的孤儿节点", async () => {
+    const repos = await createTestDb();
+    await repos.backend.execute("PRAGMA foreign_keys = OFF");
+    const tree = await repos.trees.create("树A");
+    const node = await repos.nodes.createNode({ question: "孤儿", treeId: tree.id });
+    // 制造孤儿：tree_id 指向不存在的树
+    await repos.backend.execute(`UPDATE nodes SET tree_id = 'ghost-tree' WHERE id = ?`, [
+      node.id,
+    ]);
+    // 重新执行建表/迁移（应用每次启动都会跑）
+    await initSchema(repos.backend);
+    // 修复后 tree_id 必须指向一棵真实存在的树（不再是幽灵树）
+    const fixed = await repos.nodes.getNode(node.id);
+    const treeIds = (await repos.trees.list()).map((t) => t.id);
+    expect(fixed?.treeId).toBeTruthy();
+    expect(treeIds).toContain(fixed?.treeId);
   });
 
   it("同一节点重复收藏不应产生重复记录", async () => {

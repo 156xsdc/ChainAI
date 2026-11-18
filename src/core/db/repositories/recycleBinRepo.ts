@@ -35,9 +35,12 @@ export class RecycleBinRepository {
 
   /**
    * 恢复节点及其全部后代（整棵子树）：重新激活 + 移除回收站记录
-   * 与 deleteBranch 的"软删除整棵子树"对称，避免恢复中间节点产生孤儿
+   * 与 deleteBranch 的"软删除整棵子树"对称，避免恢复中间节点产生孤儿。
+   *
+   * `fallbackTreeId`：若这些节点所属的树已被删除（历史遗留的孤儿节点），
+   * 把它们挂到这棵树上 —— 否则"恢复成功但哪里都看不见"。
    */
-  async restore(nodeId: string): Promise<void> {
+  async restore(nodeId: string, fallbackTreeId?: string | null): Promise<void> {
     const descendants = await this.db.select<{ id: string }>(
       `WITH RECURSIVE subtree(id) AS (
          SELECT ?
@@ -48,15 +51,31 @@ export class RecycleBinRepository {
       [nodeId]
     );
     const ids = descendants.map((r) => r.id);
-    if (ids.length > 0) {
-      const placeholders = ids.map(() => "?").join(",");
+    if (ids.length === 0) return;
+
+    const placeholders = ids.map(() => "?").join(",");
+    await this.db.execute(
+      `UPDATE nodes SET is_active = 1, updated_at = ? WHERE id IN (${placeholders}) AND is_active = 0`,
+      [now(), ...ids]
+    );
+    await this.db.execute(
+      `DELETE FROM recycle_bin WHERE node_id IN (${placeholders})`,
+      ids
+    );
+
+    // 所属树不存在（孤儿）→ 挂到 fallback 或最早的那棵树
+    const first = await this.db.select<{ id: string }>(
+      `SELECT id FROM trees ORDER BY created_at ASC, rowid ASC LIMIT 1`
+    );
+    const target = fallbackTreeId ?? first[0]?.id ?? null;
+    if (!target) return;
+    for (const chunk of chunkArr(ids, 200)) {
+      const ph = chunk.map(() => "?").join(",");
       await this.db.execute(
-        `UPDATE nodes SET is_active = 1, updated_at = ? WHERE id IN (${placeholders}) AND is_active = 0`,
-        [now(), ...ids]
-      );
-      await this.db.execute(
-        `DELETE FROM recycle_bin WHERE node_id IN (${placeholders})`,
-        ids
+        `UPDATE nodes SET tree_id = ?
+         WHERE id IN (${ph})
+           AND (tree_id IS NULL OR tree_id = '' OR tree_id NOT IN (SELECT id FROM trees))`,
+        [target, ...chunk]
       );
     }
   }

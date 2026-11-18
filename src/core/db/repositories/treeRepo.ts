@@ -90,4 +90,37 @@ export class TreeRepository {
   async remove(id: string): Promise<void> {
     await this.db.execute(`DELETE FROM trees WHERE id = ?`, [id]);
   }
+
+  /**
+   * 把某棵树的全部节点（含已软删除、在回收站里的）改挂到另一棵树上。
+   * 删树时调用：SQLite 默认不启用外键，`nodes.tree_id` 的 ON DELETE CASCADE 不会生效，
+   * 节点会变成"tree_id 指向不存在的树"的孤儿 —— 在树状图与切换树里都看不见，
+   * 从回收站恢复后也一样看不见。
+   */
+  async rehomeNodes(fromTreeId: string, toTreeId: string): Promise<void> {
+    if (fromTreeId === toTreeId) return;
+    await this.db.execute(`UPDATE nodes SET tree_id = ? WHERE tree_id = ?`, [
+      toTreeId,
+      fromTreeId,
+    ]);
+  }
+
+  /**
+   * 修复历史遗留的孤儿节点（tree_id 指向已不存在的树）→ 挂到最早的那棵树上。
+   * 返回修复的节点数（0 表示无需修复）。
+   */
+  async attachOrphanNodes(): Promise<number> {
+    const first = await this.db.select<{ id: string }>(
+      `SELECT id FROM trees ORDER BY created_at ASC, rowid ASC LIMIT 1`
+    );
+    const target = first[0]?.id;
+    if (!target) return 0;
+    const res = await this.db.execute(
+      `UPDATE nodes SET tree_id = ?
+       WHERE tree_id IS NOT NULL AND tree_id <> ''
+         AND tree_id NOT IN (SELECT id FROM trees)`,
+      [target]
+    );
+    return res.rowsAffected;
+  }
 }

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { useChatStore } from "../../store/chatStore";
+import { useGraphStore } from "../../store/graphStore";
 import { confirmDialog } from "../../store/dialogStore";
 import { Modal } from "../common/Modal";
 
@@ -45,9 +46,14 @@ export function RecycleBinDialog({
 
   const handleRestore = async (nodeId: string) => {
     if (!repos) return;
-    await repos.recycleBin.restore(nodeId);
+    const store = useChatStore.getState();
+    // 所属树被删过的孤儿节点：恢复到当前树，避免"恢复成功但哪里都看不见"
+    await repos.recycleBin.restore(nodeId, store.currentTreeId);
     setNotice("♻️ 已恢复分支");
     void load();
+    // 跳到恢复出来的节点（跨树会自动切树），让用户立刻看到结果
+    await store.navigateTo(nodeId);
+    useGraphStore.getState().bumpGraphVersion();
   };
 
   const handlePurge = async (nodeId: string) => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BRANCH_NAME_MAX,
+  isAutoBranchName,
   isAutoTreeName,
   treeNameFromMessage,
   uniqueTreeName,
@@ -24,6 +26,16 @@ describe("树命名", () => {
     expect(isAutoTreeName(" 新树 ")).toBe(true);
     expect(isAutoTreeName("我的项目")).toBe(false);
     expect(isAutoTreeName("恢复的树")).toBe(false);
+  });
+
+  it("分支占位名判定 + 分支名截取长度", () => {
+    expect(isAutoBranchName("")).toBe(true);
+    expect(isAutoBranchName(" 新分支 ")).toBe(true);
+    expect(isAutoBranchName("能跟我讲讲四大文明")).toBe(false);
+    expect(BRANCH_NAME_MAX).toBe(14);
+    expect(treeNameFromMessage("能跟我讲讲四大文明古国吗", BRANCH_NAME_MAX)).toBe(
+      "能跟我讲讲四大文明古国吗".slice(0, 14)
+    );
   });
 
   it("重名自动加序号，避免切换树里两行一样", () => {

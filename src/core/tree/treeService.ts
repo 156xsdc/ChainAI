@@ -125,7 +125,9 @@ export class TreeService {
       // 查找父节点所属会话（作为新会话的 parent）
       const parentSession = await this.sessions.getByStartNode(parentNodeId);
       const session = await this.sessions.create({
-        name: input.name ?? (input.question ? input.question.slice(0, 30) : "新分支"),
+        // 没有名字时留空：显示层会退化为「节点摘要 / 问题截断」，
+        // 真正落名由「该分支收到第一条消息」时自动完成（见 chatStore.sendMessage）
+        name: input.name ?? (input.question ? input.question.slice(0, 30) : ""),
         startNodeId: node.id,
         parentId: parentSession?.id ?? null,
         inheritCount:

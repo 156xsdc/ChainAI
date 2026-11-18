@@ -35,6 +35,8 @@ import type { Note } from "../core/db";
 import { TreeService } from "../core/tree/treeService";
 import { getBranchLabel } from "../core/tree/branchLabel";
 import {
+  BRANCH_NAME_MAX,
+  isAutoBranchName,
   isAutoTreeName,
   treeNameFromMessage,
   uniqueTreeName,
@@ -503,6 +505,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       } catch {
         // 命名失败不影响发送
       }
+    }
+
+    // 分支自动命名：分支起点仍是占位名（新分支 / 空）时，用这条消息前 14 个字命名。
+    // 消息区「+ 新建分支」走 createBranch(nodeId, {})，此前会一直显示「新分支」
+    try {
+      const sess = await repos.sessions.getByStartNode(nodeId);
+      if (sess && isAutoBranchName(sess.name)) {
+        const wanted = treeNameFromMessage(trimmed, BRANCH_NAME_MAX);
+        if (wanted) {
+          await repos.sessions.update(sess.id, { name: wanted });
+          useGraphStore.getState().bumpGraphVersion();
+        }
+      }
+    } catch {
+      // 命名失败不影响发送
     }
 
     await repos.settings.set(`chat.currentNodeId.${treeId}`, nodeId);

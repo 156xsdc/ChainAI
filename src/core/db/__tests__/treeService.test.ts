@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { TreeService } from "../../tree/treeService";
+import { getBranchLabel } from "../../tree/branchLabel";
 import type { AppRepositories } from "../index";
 import { createTestDb } from "./helpers";
 
@@ -40,6 +41,22 @@ describe("TreeService", () => {
     expect(result.session.inheritCount).toBe(5);
     expect(result.session.parentId).toBe(parentSession.id);
     expect(result.session.startNodeId).toBe(result.node.id);
+  });
+
+  it("createBranch 未命名时不留「新分支」占位名，显示回退到问题", async () => {
+    const root = await repo.nodes.createNode({ question: "根" });
+    // 消息区「+ 新建分支」就是 createBranch(nodeId, {}) —— 不传 name
+    const { node, session } = await service.createBranch(root.id, {});
+    expect(session.name).toBe("");
+
+    // 用户在这个分支里发出第一条消息后，标签应来自问题（自动命名同样基于它）
+    await repo.nodes.updateNode(node.id, {
+      question: "能跟我讲讲四大文明古国吗",
+    });
+    const filled = await repo.nodes.getNode(node.id);
+    expect(await getBranchLabel(repo, filled!)).toBe(
+      "能跟我讲讲四大文明古国吗".slice(0, 14)
+    );
   });
 
   it("createBranch 默认 count=10", async () => {

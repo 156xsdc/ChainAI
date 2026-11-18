@@ -15,10 +15,21 @@ export function isAutoTreeName(name: string | null | undefined): boolean {
   return AUTO_TREE_NAMES.includes((name ?? "").trim());
 }
 
-/** 用一条消息生成树名：压缩空白 + 取前 maxLen 个字 */
+/** 用一条消息生成树名/分支名：压缩空白 + 取前 maxLen 个字 */
 export function treeNameFromMessage(text: string, maxLen = 5): string {
   const clean = (text ?? "").replace(/\s+/g, " ").trim();
   return clean.slice(0, maxLen);
+}
+
+/** 分支名截取长度（与 getBranchLabel 的问题截断保持一致） */
+export const BRANCH_NAME_MAX = 14;
+
+/** 分支的占位名（只有仍是这些名字时才会被自动命名） */
+export const AUTO_BRANCH_NAMES = ["", "新分支"];
+
+/** 分支名是否仍是占位名 */
+export function isAutoBranchName(name: string | null | undefined): boolean {
+  return AUTO_BRANCH_NAMES.includes((name ?? "").trim());
 }
 
 /** 去重：与已有名字冲突时追加 " 2"、" 3"… */

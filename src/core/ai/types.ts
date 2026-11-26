@@ -42,6 +42,12 @@ export interface ProviderConfig {
   useMaxCompletionTokens?: boolean;
   /** 该配置的模型是否支持读图（视觉模型）。关掉时附带图片会被拦截 */
   supportsVision?: boolean;
+  /**
+   * 该模型的上下文窗口（tokens）。
+   * 留空 = 用全局自动学习的值（settings.ai.contextLimit，默认 8000）。
+   * 注意这是"输入能塞多少"，不是 maxTokens 那种输出上限。
+   */
+  contextLimit?: number;
   isDefault?: boolean;
   enabled?: boolean;
   createdAt?: number;

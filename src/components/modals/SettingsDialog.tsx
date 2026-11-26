@@ -262,6 +262,7 @@ export function SettingsDialog({
       model: fieldEl("model")?.value,
       temperature: fieldEl("temperature")?.value,
       maxTokens: fieldEl("maxTokens")?.value,
+      contextLimit: fieldEl("contextLimit")?.value,
       useMaxCompletionTokens: fieldEl("useMaxCompletionTokens")?.checked,
       supportsVision: fieldEl("supportsVision")?.checked,
     });
@@ -824,13 +825,28 @@ export function SettingsDialog({
                 max={2}
               />
               <NumberField
-                label="最大 Token"
+                label="最大输出 Token"
                 field="maxTokens"
                 defaultValue={editing.maxTokens}
                 fallback={2048}
                 step={1}
                 min={1}
               />
+              <Field label="上下文窗口">
+                <input
+                  type="number"
+                  data-field="contextLimit"
+                  defaultValue={editing.contextLimit ?? ""}
+                  placeholder="例如 128000（留空 = 自动）"
+                  min={1000}
+                  step={1000}
+                  className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-[13px] outline-none focus:border-neutral-400"
+                />
+                <div className="mt-1 text-[10px] leading-relaxed text-neutral-400">
+                  输入能塞多少 tokens（不是上面的输出上限）。填写后发送前的超限预检就用它；
+                  留空则用全局自动学习的值（默认 8000）。
+                </div>
+              </Field>
               {editing.providerId !== "ollama" && (
                 <Field label="多模态">
                   <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs text-neutral-600">

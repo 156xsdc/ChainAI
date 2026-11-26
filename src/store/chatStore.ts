@@ -10,6 +10,7 @@ import { documentDir, join } from "@tauri-apps/api/path";
 import { getAppDataDir, joinPath } from "../core/io/appPaths";
 import { providerManager } from "../core/ai/manager";
 import { ChatError } from "../core/ai/errors";
+import { resolveContextLimit } from "../core/ai/limits";
 import type { ChatMessage } from "../core/ai/types";
 import { Typewriter } from "../core/typing/typewriter";
 import { prepareOutgoing } from "../core/context/outgoing";
@@ -475,10 +476,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         compression,
         estimateOnly: true,
       });
-      const contextLimit = await repos.settings.get<number>(
+      // 上下文窗口：当前 AI 配置里的显式值优先，其次才是全局自动学习值
+      const storedLimit = await repos.settings.get<number>(
         "ai.contextLimit",
         8000
       );
+      const contextLimit = resolveContextLimit(config, storedLimit);
       if (pre.estimatedTokens > contextLimit) {
         // 新分支继承条数：沿用当前策略（count 模式用原 N；其余回落到全局默认）
         const inheritN =
@@ -579,10 +582,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     // 上下文耗尽提示：用统一流水线算出的（压缩后）估算，与预检口径一致
     const totalTokens = prepared.estimatedTokens;
-    const contextLimit = await repos.settings.get<number>(
+    const storedContextLimit = await repos.settings.get<number>(
       "ai.contextLimit",
       8000
     );
+    const contextLimit = resolveContextLimit(config, storedContextLimit);
     if (totalTokens > contextLimit) {
       set({
         notice: `💡 当前上下文约 ${Math.round(totalTokens / 1000)}k tokens，已接近 ${Math.round(contextLimit / 1000)}k 上限。建议点击「+分叉」创建新分支（可继承最近消息）继续讨论。`,
@@ -659,7 +663,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set({ uiError: ce.message });
       }
       // 上下文超限：自动学习模型窗口（下次预检在超限前拦截，无需手动配置）
-      if (ce.code === "context_exceeded") {
+      if (ce.code === "context_exceeded" && !config.contextLimit) {
         const m = ce.message.match(/(\d+)\s*tokens?/);
         if (m) {
           const learned = Math.floor(Number(m[1]) * 0.8);

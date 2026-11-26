@@ -129,6 +129,8 @@ export interface FormValues {
   /** 数字框原始文本 */
   temperature?: string;
   maxTokens?: string;
+  /** 上下文窗口原始文本（留空 = 自动） */
+  contextLimit?: string;
   useMaxCompletionTokens?: boolean;
   supportsVision?: boolean;
 }
@@ -160,6 +162,12 @@ export function mergeFormValues(
   if (form.supportsVision !== undefined) {
     out.supportsVision = form.supportsVision;
   }
+  if (form.contextLimit !== undefined) {
+    // 留空表示"自动"（删掉配置项，回落到全局值）
+    const n = parseOptionalNumber(form.contextLimit);
+    if (n === undefined) delete out.contextLimit;
+    else out.contextLimit = n;
+  }
   return out;
 }
 
@@ -176,6 +184,11 @@ export function normalizeConfig(config: ProviderConfig): ProviderConfig {
   }
   if (out.maxTokens !== undefined) {
     out.maxTokens = Math.max(1, Math.round(out.maxTokens));
+  }
+  if (out.contextLimit !== undefined) {
+    // 太小的窗口没有意义，低于 1000 视为未设置
+    if (out.contextLimit < 1000) delete out.contextLimit;
+    else out.contextLimit = Math.round(out.contextLimit);
   }
   // 本地服务（Ollama / one-api 中转）常留空 Key：空串归一为 undefined
   if (!out.apiKey || !out.apiKey.trim()) delete out.apiKey;

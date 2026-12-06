@@ -68,6 +68,8 @@ export type ChatStreamItem =
       quote?: string;
       /** 该消息附带的资料（用户消息下展示） */
       docRefs?: DocRef[];
+      /** 是否允许「修改提问并重新生成」（仅对话末尾的节点） */
+      canEditQuestion?: boolean;
       /** 模型思考过程（AI 消息折叠展示） */
       reasoning?: string;
       /** 是否已收藏（用于消息操作条显示状态） */
@@ -185,6 +187,11 @@ interface ChatState {
   switchTree: (treeId: string) => Promise<void>;
   /** 重新生成节点回答（追加新版本，保留历史） */
   regenerate: (nodeId: string) => Promise<void>;
+  /**
+   * 修改「末尾节点」的提问并重新生成回答。
+   * 只允许没有子节点的节点（否则会追溯改写后续对话的语义）。
+   */
+  editQuestion: (nodeId: string, question: string) => Promise<boolean>;
   /** 切换节点回答版本（dir: -1 上一个 / +1 下一个） */
   switchAnswer: (nodeId: string, dir: -1 | 1) => Promise<void>;
   /** 立即执行一次自动清理 */
@@ -328,6 +335,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
         items.push({ kind: "merge", nodeId: node.id, options });
       }
+      // 子节点用于两处：是否末尾（可改问题）、分叉提示线
+      const children = await repos.nodes.getChildrenWithEdge(node.id);
       if (node.question) {
         items.push({
           kind: "message",
@@ -336,6 +345,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           content: node.question,
           quote: node.quote || undefined,
           docRefs: node.docRefs?.length ? node.docRefs : undefined,
+          // 只有末尾节点（没有子节点）才允许改问题重发
+          canEditQuestion: children.length === 0,
         });
       }
       const streamed = streamingBuffer[node.id];
@@ -351,7 +362,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         });
       }
       // 分叉点：该节点有多个子节点时显示分支提示线
-      const children = await repos.nodes.getChildrenWithEdge(node.id);
       if (children.length > 1) {
         const options: BranchOption[] = [];
         for (const c of children) {
@@ -1229,6 +1239,36 @@ export const useChatStore = create<ChatState>((set, get) => ({
     useGraphStore.getState().bumpGraphVersion();
     // 切树后把树状图视口聚焦到新树（整树 fitView）
     useGraphStore.getState().requestTreeFocus();
+  },
+
+  editQuestion: async (nodeId, question) => {
+    const { repos, streaming } = get();
+    const trimmed = question.trim();
+    if (!repos || !trimmed || streaming) return false;
+
+    const node = await repos.nodes.getNode(nodeId);
+    if (!node) return false;
+
+    // 只允许改「对话末尾」：有子节点说明后面还有对话，改问题会把历史语义一起改写
+    const children = await repos.nodes.getChildren(nodeId);
+    if (children.length > 0) {
+      set({
+        uiError:
+          "只有对话末尾的节点可以修改问题。想换一种问法，请在那个节点上「分叉」新建分支。",
+      });
+      return false;
+    }
+
+    if (node.question === trimmed) return false;
+
+    // 只改问题文本：旧回答留在节点上，
+    // regenerate 会把它归档成「版本 1」，新答案成为下一版 —— 两版都能来回切
+    await repos.nodes.updateNode(nodeId, { question: trimmed });
+    await get().refreshPath();
+
+    // 复用「重新生成」：父链上下文 + 新问题 → 流式回答（doc_refs / 引用同样沿用）
+    await get().regenerate(nodeId);
+    return true;
   },
 
   regenerate: async (nodeId) => {

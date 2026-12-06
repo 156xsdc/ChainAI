@@ -202,4 +202,5 @@ describe("收藏/分组/便签/设置仓库", () => {
     await repo.trees.remove(a.id);
     expect(await repo.nodes.getNode(node.id)).toBeNull(); // 软删由调用方处理
   });
+
 });

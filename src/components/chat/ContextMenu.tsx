@@ -11,10 +11,18 @@ interface ContextMenuProps {
   x: number;
   y: number;
   nodeId: string;
+  /** 右键落在哪条消息上：用户提问 / AI 回答 */
+  role: "user" | "assistant";
   onClose: () => void;
 }
 
-export function ContextMenu({ x, y, nodeId, onClose }: ContextMenuProps) {
+export function ContextMenu({
+  x,
+  y,
+  nodeId,
+  role,
+  onClose,
+}: ContextMenuProps) {
   const toggleFavorite = useChatStore((s) => s.toggleFavorite);
   const createNoteFromMessage = useChatStore((s) => s.createNoteFromMessage);
   const repos = useChatStore((s) => s.repos);
@@ -30,15 +38,21 @@ export function ContextMenu({ x, y, nodeId, onClose }: ContextMenuProps) {
     };
   }, [onClose]);
 
+  /**
+   * 复制：与消息悬浮卡片一致 —— 右键哪条就复制哪条，不加角色前缀。
+   * 右键用户消息 → 复制问题；右键 AI 消息 → 复制回答原文（Markdown）。
+   */
   const handleCopy = async () => {
     const node = await repos?.nodes.getNode(nodeId);
     if (node) {
-      const text = node.question
-        ? `**用户：**${node.question}\n\n${node.answer ? `**AI：**${node.answer}` : ""}`
-        : node.answer;
-      const ok = await copyText(text);
+      const text = role === "user" ? node.question : node.answer;
+      const ok = await copyText(text ?? "");
       useChatStore.getState().setNotice(
-        ok ? "📋 已复制" : "复制失败：剪贴板不可用"
+        ok
+          ? role === "user"
+            ? "📋 已复制提问"
+            : "📋 已复制 Markdown 原文"
+          : "复制失败：剪贴板不可用"
       );
     }
     onClose();

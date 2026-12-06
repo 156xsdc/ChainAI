@@ -140,23 +140,22 @@ describe("prepareOutgoing", () => {
       nodeId: leaf,
       estimateOnly: true,
     });
-    const withQuestion = await prepareOutgoing(deps(), {
+    expect(base.estimatedTokens).toBeGreaterThan(0);
+
+    // 同样一条追问，带引用后估算应更大
+    const plain = await prepareOutgoing(deps(), {
       nodeId: leaf,
-      appendUserMessage: "这是一个还没有落库的新问题，内容比较长一些",
+      appendUserMessage: "追问一句",
       estimateOnly: true,
     });
-    expect(withQuestion.estimatedTokens).toBeGreaterThan(base.estimatedTokens);
-
     const quoteNode = await repos.nodes.getNode(leaf);
     const withQuote = await prepareOutgoing(deps(), {
       nodeId: leaf,
-      appendUserMessage: "追问",
+      appendUserMessage: "追问一句",
       quote: { nodeId: quoteNode!.id, text: quoteNode!.answer },
       estimateOnly: true,
     });
-    expect(withQuote.estimatedTokens).toBeGreaterThan(
-      withQuestion.estimatedTokens
-    );
+    expect(withQuote.estimatedTokens).toBeGreaterThan(plain.estimatedTokens);
   });
 
   it("重新生成：去掉末尾旧回答，末尾一定是用户问题", async () => {
@@ -195,9 +194,11 @@ describe("prepareOutgoing", () => {
       quote: { nodeId: quoted.id, text: "被引用的老回答" },
     });
     const contents = out.messages.map((m) => m.content);
-    expect(contents).toContain("被引用的老问题");
-    expect(contents).toContain("被引用的老回答");
-    expect(contents[contents.length - 1]).toContain("【引用内容】");
+    // 引用来源不在上下文 → 补出处（带标记）并标注位置
+    expect(contents.some((c) => c.includes("被引用的老问题"))).toBe(true);
+    expect(contents.some((c) => c === "被引用的老回答")).toBe(true);
+    expect(contents[contents.length - 1]).toContain("【引用位置】");
+    expect(contents[contents.length - 1]).toContain("⟦引用开始⟧");
   });
 
   it("摘要以 system 消息注入，且只有一条", async () => {

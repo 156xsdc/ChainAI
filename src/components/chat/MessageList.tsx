@@ -38,6 +38,8 @@ export function MessageList() {
     x: number;
     y: number;
     nodeId: string;
+    /** 右键落在哪条消息上：决定「复制」复制问题还是回答 */
+    role: "user" | "assistant";
   } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{
     nodeId: string;
@@ -118,7 +120,12 @@ export function MessageList() {
                   isStreaming={isStreamingThis}
                   onContextMenu={(e, nodeId) => {
                     e.preventDefault();
-                    setMenu({ x: e.clientX, y: e.clientY, nodeId });
+                    setMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      nodeId,
+                      role: item.role,
+                    });
                   }}
                 />
               </div>
@@ -177,7 +184,12 @@ export function MessageList() {
                 isStreaming
                 onContextMenu={(e, nodeId) => {
                   e.preventDefault();
-                  setMenu({ x: e.clientX, y: e.clientY, nodeId });
+                  setMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    nodeId,
+                    role: "assistant",
+                  });
                 }}
               />
             )}
@@ -190,6 +202,7 @@ export function MessageList() {
           x={menu.x}
           y={menu.y}
           nodeId={menu.nodeId}
+          role={menu.role}
           onClose={() => setMenu(null)}
         />
       )}

@@ -24,6 +24,8 @@ export interface ContextMessage {
   content: string;
   /** 随该消息发送的图片（仅 user 消息，多模态） */
   images?: ChatImage[];
+  /** 内部标记：这条消息来自哪个节点（用于引用就地定位；不会发给模型） */
+  sourceNodeId?: string;
 }
 
 /** 一个需要摘要的时间权重区间 */

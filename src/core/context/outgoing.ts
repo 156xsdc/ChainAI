@@ -67,23 +67,129 @@ export interface PrepareResult {
   compressionRatio: number;
 }
 
-/** 引用注入：把「被引用问答 + 带引用的提问」替换掉末尾的当前问题 */
-function applyQuote(
+/** 引用标记（模型能明确看到"被引用范围"） */
+const QUOTE_START = "⟦引用开始⟧";
+const QUOTE_END = "⟦引用结束⟧";
+
+/** 计算片段在整段回答中的位置描述：第几段 / 共几段 */
+export function describeQuotePosition(
+  fullText: string,
+  snippet: string
+): { index: number; total: number; percent: number } | null {
+  if (!fullText || !snippet) return null;
+  const at = fullText.indexOf(snippet);
+  if (at < 0) return null;
+  const paragraphs = fullText.split(/\n{2,}/);
+  let cursor = 0;
+  for (let i = 0; i < paragraphs.length; i++) {
+    const start = cursor;
+    const end = start + paragraphs[i].length;
+    if (at >= start && at <= end) {
+      return {
+        index: i + 1,
+        total: paragraphs.length,
+        percent: Math.round((at / Math.max(1, fullText.length)) * 100),
+      };
+    }
+    cursor = end + 2; // 分隔的空行
+  }
+  return {
+    index: paragraphs.length,
+    total: paragraphs.length,
+    percent: Math.round((at / Math.max(1, fullText.length)) * 100),
+  };
+}
+
+/**
+ * 引用注入：**在原文里就地标记**被引用的片段，不再把整段问答搬到对话末尾。
+ *
+ * 之前的做法是把被引用节点的「问题 + 回答」重新追加一遍，导致：
+ * - 同一段回答在上下文里出现两次（历史一次、末尾一次）
+ * - 引用片段脱离原位置，模型无从判断"这段话在原回答的哪里"
+ *
+ * 现在的做法：
+ * 1. 若被引用节点就在当前上下文里 → 在该条 assistant 消息中用
+ *    ⟦引用开始⟧…⟦引用结束⟧ 标出片段，并附"第 N/M 段"
+ * 2. 若不在上下文（跨分支/旧版本）→ 追加一条带出处与段落位置的引用块
+ * 3. 末尾只补一句"请针对被标记的内容回答"，不再重复问答
+ */
+export function applyQuote(
   messages: ContextMessage[],
   question: string,
   quoteText: string,
-  quoteNode: { question?: string; answer?: string } | null
+  quoteNode: { question?: string; answer?: string } | null,
+  quoteNodeId?: string | null
 ): ContextMessage[] {
   if (!quoteText) return messages;
   const next = [...messages];
+
+  // 弹掉末尾的当前提问（稍后用带引用的提问替代）
   while (next.length > 0 && next[next.length - 1].role === "user") next.pop();
-  if (quoteNode?.question) next.push({ role: "user", content: quoteNode.question });
-  if (quoteNode?.answer) {
-    next.push({ role: "assistant", content: quoteNode.answer });
+
+  // 1) 优先按 nodeId 找到被引用的那条回答
+  let targetIndex = -1;
+  if (quoteNodeId) {
+    for (let i = next.length - 1; i >= 0; i--) {
+      if (
+        next[i].role === "assistant" &&
+        next[i].sourceNodeId === quoteNodeId
+      ) {
+        targetIndex = i;
+        break;
+      }
+    }
+  }
+  // 2) 退而求其次：按文本内容匹配（重新生成、或历史版本切换后 nodeId 对不上）
+  if (targetIndex < 0) {
+    for (let i = next.length - 1; i >= 0; i--) {
+      if (next[i].role === "assistant" && next[i].content.includes(quoteText)) {
+        targetIndex = i;
+        break;
+      }
+    }
+  }
+
+  if (targetIndex >= 0) {
+    const target = next[targetIndex];
+    const pos = describeQuotePosition(target.content, quoteText);
+    const marked = target.content.replace(
+      quoteText,
+      `${QUOTE_START}${quoteText}${QUOTE_END}`
+    );
+    const where = pos
+      ? `第 ${pos.index}/${pos.total} 段，约在原文 ${pos.percent}% 处`
+      : "上文";
+    next[targetIndex] = { ...target, content: marked };
+    next.push({
+      role: "user",
+      content:
+        `上文我用 ⟦引用开始⟧ ⟦引用结束⟧ 标出了引用范围（${where}）。` +
+        `请结合该处上下文回答：${question}`,
+    });
+    return next;
+  }
+
+  // 3) 引用来源不在当前上下文（跨分支 / 历史版本）：
+  //    先补上出处问答（此时上下文里没有，不算重复），再标出片段位置
+  const sourceAnswer = quoteNode?.answer ?? "";
+  const pos = describeQuotePosition(sourceAnswer, quoteText);
+  const where = pos
+    ? `第 ${pos.index}/${pos.total} 段，约在原文 ${pos.percent}% 处`
+    : "出处见下";
+  if (quoteNode?.question) {
+    next.push({
+      role: "user",
+      content: `【引用出处·更早的提问】${quoteNode.question}`,
+    });
+  }
+  if (sourceAnswer) {
+    next.push({ role: "assistant", content: sourceAnswer });
   }
   next.push({
     role: "user",
-    content: `【引用内容】\n${quoteText}\n\n请结合以上引用及其出处上下文，回答：${question}`,
+    content:
+      `【引用位置】${where}\n${QUOTE_START}${quoteText}${QUOTE_END}\n\n` +
+      `请结合以上引用及其出处上下文回答：${question}`,
   });
   return next;
 }
@@ -111,7 +217,11 @@ export async function prepareOutgoing(
           Math.max(1, policy.count)
         )
       : await treeService.getContextPath(input.nodeId);
-    full = path.map((m) => ({ role: m.role, content: m.content }));
+    full = path.map((m) => ({
+      role: m.role,
+      content: m.content,
+      sourceNodeId: m.nodeId,
+    }));
   }
 
   if (input.dropTrailingAssistant) {
@@ -170,13 +280,20 @@ export async function prepareOutgoing(
       estimateMessagesTokens(fallback) +
       docTokens +
       imageTokens;
+    // 引用：命中上下文时只是就地加标记（几乎不增加 token）；
+    // 未命中才会补出处问答，这里按"最坏情况"估算
     const quoteExtra: ContextMessage[] = [];
     if (quoteText) {
-      if (quoteNode?.question) {
-        quoteExtra.push({ role: "user", content: quoteNode.question });
-      }
-      if (quoteNode?.answer) {
-        quoteExtra.push({ role: "assistant", content: quoteNode.answer });
+      const inContext = plan.recent.some(
+        (m) => m.role === "assistant" && m.content.includes(quoteText)
+      );
+      if (!inContext) {
+        if (quoteNode?.question) {
+          quoteExtra.push({ role: "user", content: quoteNode.question });
+        }
+        if (quoteNode?.answer) {
+          quoteExtra.push({ role: "assistant", content: quoteNode.answer });
+        }
       }
       quoteExtra.push({ role: "user", content: `${quoteText}${question}` });
     }
@@ -201,7 +318,13 @@ export async function prepareOutgoing(
       messages = [{ role: "system", content: merged.text }, ...messages];
     }
   }
-  messages = applyQuote(messages, question, quoteText, quoteNode);
+  messages = applyQuote(
+    messages,
+    question,
+    quoteText,
+    quoteNode,
+    input.quote?.nodeId ?? null
+  );
   // 图片挂在最后一条 user 消息（= 当前提问）上；历史轮次不重复发送
   if (input.images && input.images.length > 0) {
     for (let i = messages.length - 1; i >= 0; i--) {

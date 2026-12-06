@@ -62,6 +62,8 @@ export function SettingsDialog({
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   // 上下文继承：全局默认条数 + 当前树策略
   const [defaultInheritCount, setDefaultInheritCount] = useState(5);
+  /** 时间权重压缩开关（ai.contextCompression.enabled） */
+  const [compressEnabled, setCompressEnabled] = useState(true);
   const [treeName, setTreeName] = useState("");
   const [treeMode, setTreeMode] = useState<"count" | "all" | "none">("count");
   const [treeCount, setTreeCount] = useState(5);
@@ -124,6 +126,12 @@ export function SettingsDialog({
       void cs.repos?.settings
         .get<number>("ai.defaultInheritCount", 5)
         .then((v) => setDefaultInheritCount(v ?? 5));
+      void cs.repos?.settings
+        .get<{ enabled?: boolean; recentKeep?: number }>("ai.contextCompression", {
+          enabled: true,
+          recentKeep: 5,
+        })
+        .then((v) => setCompressEnabled(v?.enabled !== false));
       setCurrentTreeId(cs.currentTreeId);
       if (cs.repos && cs.currentTreeId) {
         void cs.repos.trees.getById(cs.currentTreeId).then((tree) => {
@@ -184,6 +192,23 @@ export function SettingsDialog({
     const v = Math.max(1, Math.min(100, Math.round(value || 1)));
     setDefaultInheritCount(v);
     useChatStore.getState().repos?.settings.set("ai.defaultInheritCount", v);
+  };
+
+  /** 保存「是否压缩长对话历史」 */
+  const saveCompressEnabled = (enabled: boolean) => {
+    setCompressEnabled(enabled);
+    const cs = useChatStore.getState();
+    void (async () => {
+      if (!cs.repos) return;
+      const cur = await cs.repos.settings.get<{
+        enabled?: boolean;
+        recentKeep?: number;
+      }>("ai.contextCompression", { enabled: true, recentKeep: 5 });
+      await cs.repos.settings.set("ai.contextCompression", {
+        enabled,
+        recentKeep: cur?.recentKeep ?? 5,
+      });
+    })();
   };
 
   /** 保存当前树的上下文策略（建树后也能改，不影响已建分支） */
@@ -450,6 +475,23 @@ export function SettingsDialog({
                   saveDefaultInheritCount(Number(e.target.value))
                 }
                 className="w-14 shrink-0 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-right text-[11px] outline-none focus:border-neutral-400"
+              />
+            </div>
+
+            {/* 压缩开关 */}
+            <div className="flex items-start justify-between gap-3 border-t border-neutral-100 pt-2.5">
+              <div className="min-w-0">
+                <div className="text-xs text-neutral-700">压缩长对话历史</div>
+                <div className="text-[10px] leading-relaxed text-neutral-400">
+                  开启：历史较长时按时间权重分段生成摘要，省 token 但首字会慢一些（每段一次 AI 调用）。
+                  关闭：直接发送继承范围内的原文，更快，但更容易超出上下文上限。
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 accent-neutral-800"
+                checked={compressEnabled}
+                onChange={(e) => saveCompressEnabled(e.target.checked)}
               />
             </div>
           </div>

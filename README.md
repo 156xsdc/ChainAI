@@ -6,16 +6,48 @@
 
 ## ✨ 功能特性
 
-- **树状对话**：节点 = 一问一答；分支 = 新会话（可继承全部 / 最近 N 条 / 不继承上下文）；合并 = 多父节点（DAG）
-- **多棵树**：每棵树是一个独立对话项目，互不干扰
-- **Git 风格树状图**：确定性布局、节点分组（虚线框）、折叠展开、拖拽合并、全屏、PNG 导出
-- **多提供商 AI**：OpenAI 兼容（DeepSeek / Kimi / 智谱等）、Anthropic Claude、Ollama 本地；多套配置、流式输出、连接测试
-- **智能上下文**：时间权重压缩（旧消息 AI 摘要）+ token 估算提醒，长对话不爆上下文
-- **重新生成与版本历史**：同一回答可重新生成并保留多版本，随时切换
-- **便签板**：Markdown 便签（文件存储 + 目录树 + 颜色标签），从任意消息一键创建
-- **收藏分组**：按主题组织收藏的对话节点
-- **数据安全**：JSON 全量备份（手动 / 自动）、Markdown 导入导出、回收站 + 不活跃分支自动清理
-- **桌面体验**：无边框标题栏、系统托盘、专注模式、全局搜索（Ctrl+P）、全局快捷键、自定义右键菜单
+**树状对话**
+
+- 节点 = 一问一答；分支 = 新会话（可继承全部 / 最近 N 条 / 不继承上下文）；合并 = 多父节点（DAG）
+- **分支自动命名**：分支里的第一个问题自动成为分支名
+- **修改提问重生成**：对话末尾的提问可双击改写并重新生成，旧回答自动保留为历史版本，可与新答案来回切换
+- **重新生成与版本历史**：同一回答保留多版本，随时切换
+
+**多棵树**
+
+- 每棵树是一个独立对话项目；**批量管理**（多选 / 归类 / 取消分类 / 批量删除）
+- 切树菜单按分类分组、可折叠；切换后树状图自动聚焦到新树
+
+**树状图**
+
+- Git 风格确定性布局、节点分组（虚线框）、拖拽合并、全屏、PNG 导出
+
+**AI 与多模态**
+
+- OpenAI 兼容（DeepSeek / Kimi / 智谱等）、Anthropic Claude、Ollama 本地；多套配置、流式输出、连接测试
+- **图片输入**：资料库里导入图片，随当前提问发送给视觉模型（自动压缩到长边 1568px）
+- **上下文窗口**可按模型配置，超限预检据此判断
+
+**资料库（树级）**
+
+- **PDF**：导入后提取文字（只支持有文字层的 PDF，扫描件需自行 OCR），可按页选择（`1-5` / `3` / `1,3,5`）随对话注入
+- **图片**：见上；原文件复制到数据目录 `attachments/`，原文件删除也不影响
+- 资料占用计入 token 预算，超限时与普通对话一样会提示 / 自动建分支
+
+**智能上下文**
+
+- 时间权重压缩（可按需关闭）：越久远的历史摘要越短，预算驱动、可复现
+- 发送前 token 预检与实际发送同一口径，避免误判
+- **引用**：选中回答片段提问时，在原文中就地标出 `⟦引用开始⟧…⟦引用结束⟧` 并附「第 N/M 段、约 X%」位置
+
+**其他**
+
+- 便签板（Markdown 文件 + 目录树 + 颜色标签）、收藏分组
+- 全局搜索、专注模式、系统托盘、原生快捷键与右键菜单
+- 代码块右上角悬浮复制按钮；回答/提问一键复制
+- **检查更新**：基于 GitHub Releases，按平台挑安装包（macOS dmg / Windows setup.exe）
+- **数据安全**：JSON 全量备份（手动 / 自动）、Markdown 导入导出、回收站、不活跃分支自动清理
+- **DeepSeek 导出导入**：导出包直接导入，一个会话一棵树、一问一答一个节点（只取当前分支路径）
 
 ## 🧰 技术栈
 
@@ -24,29 +56,34 @@
 | 桌面壳 | [Tauri 2](https://tauri.app)（Rust） |
 | 前端 | React 19 · TypeScript · Vite 6 · Tailwind CSS 4 |
 | 状态 | Zustand |
-| 可视化 | @xyflow/react（树状图）· ECharts · Mermaid（点击懒加载） |
+| 可视化 | @xyflow/react（树状图）· ECharts · Mermaid（懒加载） |
+| 文档解析 | pdfjs-dist（PDF 文字层提取，WebView 内运行） |
 | 存储 | SQLite（`tauri-plugin-sql`，测试用 better-sqlite3，共享 `SqlBackend` 抽象） |
 
 ## 🚀 快速开始
 
 ```bash
-# 安装依赖
+# 前置：Node 20+、Rust 工具链（https://tauri.app/start/prerequisites/）
 npm install
 
-# 开发模式（需 Rust 工具链：https://tauri.app/start/prerequisites/）
+# 开发模式（前端 + Tauri 壳）
 npm run tauri dev
 
-# 仅前端调试（数据库初始化会提示需完整环境）
+# 仅前端调试（数据库会提示需完整 Tauri 环境）
 npm run dev
 
-# 生产构建（生成安装包）
-npm run tauri build
+# 生产构建 —— 注意平台差异（项目默认 bundle 目标是 Windows 的 nsis）
+npm run tauri build                      # Windows：生成 NSIS 安装包
+npm run tauri build -- --bundles app,dmg # macOS：生成 .app 与 .dmg
 ```
+
+> macOS 若遇到 `ld: unknown architecture` / `tapi error`，通常是 Command Line Tools 的 SDK 版本与链接器不匹配，可临时指定 SDK：
+> `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk npm run tauri build -- --bundles app,dmg`
 
 ## 🧪 测试
 
 ```bash
-npm test          # vitest 全量运行（107 个用例）
+npm test          # vitest 全量运行（241 个用例）
 npm run build     # tsc 类型检查 + vite 生产构建
 ```
 
@@ -57,21 +94,27 @@ npm run build     # tsc 类型检查 + vite 生产构建
 ```
 src/
 ├── core/                    # 纯业务逻辑（不依赖 UI，可独立测试）
-│   ├── ai/                  # AI 多提供商适配层（openai 兼容 / anthropic / ollama）
+│   ├── ai/                  # 多提供商适配层 + 多模态消息映射 + 上下文窗口解析
 │   ├── db/                  # SQLite：SqlBackend 抽象 + 仓库层 + schema + 迁移
-│   ├── tree/                # TreeService：分支 / 新开始 / 合并业务逻辑
-│   ├── context/             # 上下文构建 + 时间权重压缩 + token 估算
+│   ├── tree/                # TreeService：分支 / 新开始 / 合并 / 分支命名
+│   ├── context/             # 上下文计划（plan/materialize）+ 策略解析 + 发送流水线
+│   ├── documents/           # 资料上下文（页码范围、注入块、token 估算）
+│   ├── pdf/                 # PDF 文字提取（pdfjs）+ 文本行整理
+│   ├── images/              # 图片压缩与缩略图
 │   ├── graph/               # 树状图布局算法（Git 风格）
-│   ├── importExport/        # JSON 备份 / Markdown 导入导出
+│   ├── importExport/        # JSON 备份 / Markdown / DeepSeek 导出导入
+│   ├── update/              # 检查更新（GitHub Releases）
+│   ├── io/                  # 路径拼接（平台感知）、文件读写、剪贴板
 │   ├── cleanup/             # 不活跃分支清理 + 回收站过期清理
 │   ├── notes/               # 便签服务（Markdown 文件 + 元数据）
 │   └── typing/              # 流式打字机效果
-├── store/                   # Zustand 状态（chatStore 核心 / uiStore / graphStore / dialogStore）
+├── hooks/                   # useClickOutside / useImeComposition 等
+├── store/                   # Zustand（chatStore 核心 / uiStore / graphStore / dialogStore）
 ├── components/
-│   ├── chat/                # 消息流 / 输入卡片 / Markdown / ECharts / Mermaid 渲染
-│   ├── graph/               # 树状图画布 / 节点 / 分组
+│   ├── chat/                # 消息流 / 输入卡片 / Markdown / 代码块 / ECharts / Mermaid
+│   ├── graph/               # 树状图画布 / 节点 / 分组 / 树管理
 │   ├── layout/              # 标题栏 / 侧栏 / 便签板 / 收藏夹
-│   └── modals/              # 设置 / 搜索 / 分支 / 合并 / 回收站等对话框
+│   └── modals/              # 设置 / 搜索 / 分支 / 合并 / 资料库 / 树批量管理 / 回收站
 └── main.tsx
 ```
 
@@ -88,23 +131,26 @@ src/
 
 ## 💾 数据存储
 
-**数据随程序走**：所有用户数据都存在应用所在目录下（安装版安装到哪里，数据就在哪里；卸载/重装/升级不丢数据）。
+数据目录按平台决定（**绝不放 `.app` 包内**：包内是签名只读区，升级会整包替换）：
 
-| 类型 | 安装版（release） | 开发版（debug） |
+| 类型 | macOS / Linux | Windows 安装版 |
 | --- | --- | --- |
-| 数据库 `chainai.db` | 安装目录下 | `%APPDATA%\com.16576.chainai\` |
-| 便签（Markdown） | 安装目录 `notes/` | `文档/AITreeNotes/` |
-| 自动备份（JSON） | 安装目录 `backups/` | `文档/AITreeBackups/` |
-| 错误日志 | 安装目录 `chainai-error.log` | `文档/chainai-error.log` |
+| 数据库 `chainai.db` | `~/Library/Application Support/com.16576.chainai/` | 安装目录下 |
+| 资料原文件 | `…/attachments/` | 安装目录 `attachments/` |
+| 自动备份（JSON） | `…/backups/` | 安装目录 `backups/` |
+| 错误日志 | `…/chainai-error.log` | 安装目录 `chainai-error.log` |
+| 历史迁移备份 | `…/legacy-db-backup/` | — |
 
-- 安装版首次启动会自动把旧位置（`%APPDATA%\com.16576.chainai\`）的数据库迁移到安装目录（一次性，幂等）
-- 便签目录可在「设置 → 便签存储」中自定义
-- 安装模式为 `currentUser`：默认安装到 `%LOCALAPPDATA%\tongtu`（无需管理员权限，目录可写）
+- 开发模式与安装版使用同一个数据目录（`app_config_dir`）
+- 便签默认存 `…/notes/`，可在「设置 → 便签存储」自定义
+- macOS 首次启动会自动把历史散落的数据库收敛到规范路径（原件留在 `legacy-db-backup/`，不删除）
+- 设置 → 数据管理 → 「打开数据目录」可在访达中直接定位
 
 ## 📄 更多
 
 - 版本历史见 [CHANGELOG.md](./CHANGELOG.md)
 - 素材出处见 [CREDITS.md](./CREDITS.md)（应用图标：项目原创）
+- 检查更新读取 GitHub Releases：`https://github.com/156xsdc/ChainAI/releases`
 
 ## 🤖 协作说明
 

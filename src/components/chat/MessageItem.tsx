@@ -9,6 +9,7 @@ import {
   Paperclip,
   ChevronRight,
   Copy,
+  Pencil,
   Quote,
   RefreshCw,
   Star,
@@ -16,6 +17,7 @@ import {
 import type { ChatStreamItem } from "../../store/chatStore";
 import { useChatStore } from "../../store/chatStore";
 import { Markdown } from "./Markdown";
+import { copyText } from "../../core/io/clipboard";
 
 interface MessageItemProps {
   item: Extract<ChatStreamItem, { kind: "message" }>;
@@ -35,9 +37,14 @@ export const MessageItem = memo(function MessageItem({
   const setQuote = useChatStore((s) => s.setQuote);
   const streamingReasoning = useChatStore((s) => s.streamingReasoning);
   const regenerate = useChatStore((s) => s.regenerate);
+  const editQuestion = useChatStore((s) => s.editQuestion);
   const switchAnswer = useChatStore((s) => s.switchAnswer);
   // 思考过程展开态（默认折叠）
   const [reasoningOpen, setReasoningOpen] = useState(false);
+  /** 用户消息：修改提问（仅末尾节点可用） */
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const editRef = useRef<HTMLTextAreaElement>(null);
 
   // 版本信息（当前版本号 + 总数），用于切换箭头
   const [verInfo, setVerInfo] = useState<{ current: number; total: number } | null>(null);
@@ -90,6 +97,12 @@ export const MessageItem = memo(function MessageItem({
     });
   };
 
+  /** 复制提问（用户消息悬浮卡片；与右键「复制」同一口径） */
+  const handleCopyQuestion = async () => {
+    const ok = await copyText(item.content);
+    setNotice(ok ? "📋 已复制提问" : "复制失败：剪贴板不可用");
+  };
+
   /** 引用：把选中内容钉到输入框 */
   const handleQuote = () => {
     if (!quotePopup) return;
@@ -123,16 +136,83 @@ export const MessageItem = memo(function MessageItem({
   if (item.role === "user") {
     return (
       <div
-        className="flex justify-end"
+        className="group/qmsg relative flex justify-end"
         onContextMenu={(e) => onContextMenu(e, item.nodeId)}
       >
         <div className="max-w-[82%]">
-          <div
-            className="select-text rounded-2xl border border-neutral-200 bg-neutral-100 px-4 py-2.5 text-[13.5px] leading-relaxed text-neutral-800"
-            style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
-          >
-            {item.content}
-          </div>
+          {editing ? (
+            <div className="rounded-2xl border border-neutral-400 bg-white px-3 py-2">
+              <textarea
+                ref={editRef}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setEditing(false);
+                    return;
+                  }
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    const next = draft.trim();
+                    if (!next) return;
+                    setEditing(false);
+                    void editQuestion(item.nodeId, next);
+                  }
+                }}
+                rows={Math.min(8, Math.max(2, draft.split("\n").length))}
+                className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-neutral-800 outline-none"
+                style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+              />
+              <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-neutral-400">
+                <span>
+                  Enter 发送并重新生成 · Esc 取消 · 旧回答会保留为历史版本
+                </span>
+                <div className="flex shrink-0 gap-1.5">
+                  <button
+                    className="rounded px-1.5 py-0.5 hover:bg-neutral-100"
+                    onClick={() => setEditing(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="rounded bg-neutral-800 px-2 py-0.5 text-white hover:bg-neutral-700 disabled:bg-neutral-200 disabled:text-neutral-400"
+                    disabled={!draft.trim()}
+                    onClick={() => {
+                      const next = draft.trim();
+                      if (!next) return;
+                      setEditing(false);
+                      void editQuestion(item.nodeId, next);
+                    }}
+                  >
+                    发送
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="group/bubble relative">
+              <div
+                className="select-text rounded-2xl border border-neutral-200 bg-neutral-100 px-4 py-2.5 text-[13.5px] leading-relaxed text-neutral-800"
+                style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                onDoubleClick={() => {
+                  if (!item.canEditQuestion) return;
+                  setDraft(item.content);
+                  setEditing(true);
+                  requestAnimationFrame(() => {
+                    editRef.current?.focus();
+                    editRef.current?.setSelectionRange(
+                      item.content.length,
+                      item.content.length
+                    );
+                  });
+                }}
+                title={item.canEditQuestion ? "双击修改提问（会重新生成回答）" : undefined}
+              >
+                {item.content}
+              </div>
+            </div>
+          )}
           {/* 附带资料：文档名 + 页码范围 */}
           {item.docRefs && item.docRefs.length > 0 && (
             <div className="mt-1 flex flex-wrap justify-end gap-1.5">
@@ -174,6 +254,38 @@ export const MessageItem = memo(function MessageItem({
             </div>
           )}
         </div>
+
+        {/* hover 底部操作条（与 AI 消息同一形式） */}
+        {!streaming && (
+          <div className="pointer-events-none absolute -bottom-3 right-0 z-10 flex items-center gap-0.5 rounded-full border border-neutral-200 bg-white px-1 py-0.5 opacity-0 shadow-sm transition-opacity group-hover/qmsg:pointer-events-auto group-hover/qmsg:opacity-100">
+            <button
+              className="flex h-6 w-6 items-center justify-center rounded-full text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              title="复制提问"
+              onClick={() => void handleCopyQuestion()}
+            >
+              <Copy size={11.5} />
+            </button>
+            {item.canEditQuestion && (
+              <button
+                className="flex h-6 w-6 items-center justify-center rounded-full text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                title="修改提问并重新生成"
+                onClick={() => {
+                  setDraft(item.content);
+                  setEditing(true);
+                  requestAnimationFrame(() => {
+                    editRef.current?.focus();
+                    editRef.current?.setSelectionRange(
+                      item.content.length,
+                      item.content.length
+                    );
+                  });
+                }}
+              >
+                <Pencil size={11.5} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }

@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
-  LayoutTemplate,
   Maximize2,
   ListChecks,
   Pencil,
@@ -18,7 +17,6 @@ import {
 } from "lucide-react";
 import { useUIStore } from "../../store/uiStore";
 import { useChatStore } from "../../store/chatStore";
-import { useGraphStore } from "../../store/graphStore";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { confirmDialog, promptDialog } from "../../store/dialogStore";
 import { CreateTreeDialog } from "../modals/CreateTreeDialog";
@@ -35,7 +33,6 @@ export function GraphPanel({ flexible = false }: { flexible?: boolean }) {
   const toggleFocusMode = useUIStore((s) => s.toggleFocusMode);
   const leftPanelWidth = useUIStore((s) => s.leftPanelWidth);
   const setLeftPanelWidth = useUIStore((s) => s.setLeftPanelWidth);
-  const resetLayout = useGraphStore((s) => s.resetLayout);
   const clearAllChat = useChatStore((s) => s.clearAllChat);
   const repos = useChatStore((s) => s.repos);
   const trees = useChatStore((s) => s.trees);
@@ -194,8 +191,8 @@ export function GraphPanel({ flexible = false }: { flexible?: boolean }) {
     >
       {/* 标题栏：树管理 + 操作 */}
       <div className="relative flex items-center justify-between border-b border-neutral-100 px-2 py-1.5">
-        {/* 当前树 + 树管理菜单 */}
-        <div className="relative">
+        {/* 当前树 + 树管理菜单（ref 挂在外层：点按钮不算「点外部」，才能二次点击收起） */}
+        <div className="relative" ref={treeMenuRef}>
           <button
             className="flex max-w-[180px] items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-neutral-600 hover:bg-neutral-100"
             onClick={() => setTreeMenuOpen(!treeMenuOpen)}
@@ -207,10 +204,7 @@ export function GraphPanel({ flexible = false }: { flexible?: boolean }) {
           </button>
 
           {treeMenuOpen && (
-            <div
-              ref={treeMenuRef}
-              className="absolute left-0 top-full z-40 mt-1 max-h-[70vh] w-52 overflow-y-auto rounded-xl border border-neutral-200 bg-white py-1 shadow-lg"
-            >
+            <div className="absolute left-0 top-full z-40 mt-1 max-h-[70vh] w-52 overflow-y-auto rounded-xl border border-neutral-200 bg-white py-1 shadow-lg">
               <div className="px-3 py-1 text-[10px] text-neutral-400">切换树</div>
               {groupedTrees.map((group) => {
                 // 「未分组」只是一段标题，不参与折叠
@@ -316,13 +310,6 @@ export function GraphPanel({ flexible = false }: { flexible?: boolean }) {
             onClick={() => toggleFocusMode()}
           >
             <Columns2 size={13} />
-          </button>
-          <button
-            className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-            title="恢复自动布局"
-            onClick={() => resetLayout()}
-          >
-            <LayoutTemplate size={13} />
           </button>
           <button
             className="rounded-md p-1 text-neutral-400 hover:bg-red-50 hover:text-red-500"

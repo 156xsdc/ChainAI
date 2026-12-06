@@ -144,8 +144,8 @@ export function InputCard() {
         <div className="rounded-2xl border border-neutral-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.05)]">
           {/* 操作栏 */}
           <div className="flex items-center gap-1 px-3 pt-2.5 pb-1.5">
-            {/* 分支切换 */}
-            <div className="relative">
+            {/* 分支切换（ref 含按钮，点按钮才能收起） */}
+            <div className="relative" ref={branchMenuRef}>
               <button
                 className="flex max-w-[160px] items-center gap-1 rounded-lg px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100"
                 onClick={() => setMenuOpen((v) => !v)}
@@ -158,10 +158,7 @@ export function InputCard() {
                 <ChevronDown size={12} className="shrink-0 text-neutral-400" />
               </button>
               {menuOpen && (
-                <div
-                  ref={branchMenuRef}
-                  className="absolute bottom-full left-0 z-40 mb-1 w-52 rounded-xl border border-neutral-200 bg-white py-1 shadow-lg"
-                >
+                <div className="absolute bottom-full left-0 z-40 mb-1 w-52 rounded-xl border border-neutral-200 bg-white py-1 shadow-lg">
                   <div className="px-3 py-1 text-[10px] text-neutral-400">
                     子分支（点击切换）
                   </div>
@@ -218,8 +215,8 @@ export function InputCard() {
 
             <div className="flex-1" />
 
-            {/* AI 快捷切换 */}
-            <div className="relative">
+            {/* AI 快捷切换（ref 含按钮，点按钮才能收起） */}
+            <div className="relative" ref={aiMenuRef}>
               <button
                 className="flex max-w-[140px] items-center gap-1 rounded-lg px-2 py-1 text-xs text-neutral-500 hover:bg-neutral-100"
                 onClick={toggleAiMenu}
@@ -230,10 +227,7 @@ export function InputCard() {
                 <ChevronDown size={12} className="shrink-0 text-neutral-400" />
               </button>
               {aiMenuOpen && (
-                <div
-                  ref={aiMenuRef}
-                  className="absolute bottom-full right-0 z-40 mb-1 w-52 rounded-xl border border-neutral-200 bg-white py-1 shadow-lg"
-                >
+                <div className="absolute bottom-full right-0 z-40 mb-1 w-52 rounded-xl border border-neutral-200 bg-white py-1 shadow-lg">
                   <div className="px-3 py-1 text-[10px] text-neutral-400">
                     AI 服务（点击切换）
                   </div>

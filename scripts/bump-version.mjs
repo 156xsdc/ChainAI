@@ -59,7 +59,8 @@ editFile("src-tauri/Cargo.toml", (s) =>
 
 // 5) src-tauri/Cargo.lock（只改 name = "chainai" 那一段的 version）
 editFile("src-tauri/Cargo.lock", (s) => {
-  const re = /(\[\[package\]\]\nname = "chainai"\nversion = ")[^"]+(")/;
+  // 注意：Windows 检出后 Cargo.lock 是 CRLF，正则必须容忍 \r，否则会静默漏改
+  const re = /(\[\[package\]\]\r?\nname = "chainai"\r?\nversion = ")[^"]+(")/;
   return s.replace(re, `$1${version}$2`);
 });
 

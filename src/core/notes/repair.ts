@@ -37,17 +37,34 @@ export interface NoteRepairResult {
   missingFiles: number;
 }
 
-/** 路径归一化：统一分隔符；Windows 下忽略大小写（windows 参数便于测试） */
+/** 只统一分隔符，保留大小写 —— 用于展示（分类名、路径回显） */
+export function unifySlashes(path: string): string {
+  return path.replace(/\\/g, "/");
+}
+
+/**
+ * 路径归一化：统一分隔符；Windows 下忽略大小写（windows 参数便于测试）。
+ * ⚠️ 只用于**比较**（去重 / 判断记录是否存在），不要用于展示 ——
+ * 否则 Windows 上目录名会被小写化（"项目A" → "项目a"）。
+ */
 export function normalizePath(path: string, windows = IS_WINDOWS): string {
-  const unified = path.replace(/\\/g, "/");
+  const unified = unifySlashes(path);
   return windows ? unified.toLowerCase() : unified;
 }
 
 /** 相对便签根目录的分类名（多级路径用 / 连接） */
-export function relativeCategory(filePath: string, rootDir: string): string {
-  const file = normalizePath(filePath);
-  const root = normalizePath(rootDir).replace(/\/+$/, "");
-  if (!file.startsWith(`${root}/`)) return "";
+export function relativeCategory(
+  filePath: string,
+  rootDir: string,
+  windows = IS_WINDOWS
+): string {
+  // 保留原始大小写：分类名要原样进库、原样显示（Windows 上不能被小写化）
+  const file = unifySlashes(filePath);
+  const root = unifySlashes(rootDir).replace(/\/+$/, "");
+  // 前缀判断在 Windows 下忽略大小写（盘符/目录名大小写可能不一致）
+  const fileKey = windows ? file.toLowerCase() : file;
+  const rootKey = windows ? root.toLowerCase() : root;
+  if (!fileKey.startsWith(`${rootKey}/`)) return "";
   const rel = file.slice(root.length + 1);
   const cut = rel.lastIndexOf("/");
   return cut <= 0 ? "" : rel.slice(0, cut);

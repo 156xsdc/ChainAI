@@ -33,6 +33,17 @@ describe("relativeCategory", () => {
   it("不在根目录下返回空", () => {
     expect(relativeCategory("/other/a.md", root)).toBe("");
   });
+
+  it("Windows 下盘符/目录名大小写可不同，但分类保留原始大小写", () => {
+    // 目录名「项目A」不能变成「项目a」（以前把比较用的 key 直接返回了）
+    expect(
+      relativeCategory("C:\\Data\\Notes\\项目A\\子项目\\b.md", "c:\\data\\notes", true)
+    ).toBe("项目A/子项目");
+    // POSIX 区分大小写：前缀不同则不认
+    expect(
+      relativeCategory("/data/NOTES/项目A/b.md", "/data/notes", false)
+    ).toBe("");
+  });
 });
 
 describe("deriveNoteTitle", () => {

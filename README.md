@@ -65,7 +65,7 @@
 ## 🚀 快速开始
 
 ```bash
-# 前置：Node 20+、Rust 工具链（https://tauri.app/start/prerequisites/）
+# 前置：Node 22+（better-sqlite3 v13 要求 ≥22）、Rust 工具链（https://tauri.app/start/prerequisites/）
 npm install
 
 # 开发模式（前端 + Tauri 壳）

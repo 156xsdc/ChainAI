@@ -149,14 +149,48 @@ fn migrate_from_install_dir(target: String) -> Result<InstallDirMigration, Strin
         report.skipped = Some("安装目录与数据目录相同（开发模式）".to_string());
         return Ok(report);
     }
-    if target_dir.join("chainai.db").exists() {
-        report.skipped = Some("目标目录已有数据库，跳过迁移".to_string());
-        return Ok(report);
-    }
     let src_db = source_dir.join("chainai.db");
     if !src_db.exists() {
         report.skipped = Some("安装目录没有旧数据库".to_string());
         return Ok(report);
+    }
+
+    // 目标目录已有库时**按数据量**决定是否迁移：
+    // dev 与 release 现在共用 `%APPDATA%\\<identifier>`，只按「存在就跳过」会让
+    // 跑过 npm run tauri dev 的机器直接看不到安装目录里的真实数据（表现为升级后数据丢失）。
+    // 沿用 migrate_legacy_dbs 的思路：目标库够大就跳过；目标是空库或明显更小时先备份再覆盖。
+    let target_db = target_dir.join("chainai.db");
+    if target_db.exists() {
+        let target_bytes = std::fs::metadata(&target_db).map(|m| m.len()).unwrap_or(0);
+        let source_bytes = std::fs::metadata(&src_db).map(|m| m.len()).unwrap_or(0);
+        if target_bytes > EMPTY_DB_BYTES && target_bytes >= source_bytes {
+            report.skipped = Some(format!(
+                "数据目录已有 {} KB 数据，安装目录只有 {} KB，跳过迁移",
+                target_bytes / 1024,
+                source_bytes / 1024
+            ));
+            return Ok(report);
+        }
+        // 覆盖前备份目标库；并把它旁边的 -wal/-shm 改名留档 ——
+        // WAL 与具体库文件绑定，留在旁边会被当成新库的提交帧，SQLite 会判定库损坏。
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = std::fs::copy(
+            &target_db,
+            with_suffix(&target_db, &format!(".before-install-{stamp}")),
+        );
+        for suf in ["-wal", "-shm"] {
+            let p = with_suffix(&target_db, suf);
+            if p.exists() {
+                let _ = std::fs::rename(
+                    &p,
+                    with_suffix(&target_db, &format!("{suf}.before-install-{stamp}")),
+                );
+            }
+        }
+        report.copied.push(format!("(覆盖前已备份目标库 {stamp})"));
     }
 
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;

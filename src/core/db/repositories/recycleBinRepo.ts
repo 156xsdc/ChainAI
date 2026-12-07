@@ -4,6 +4,7 @@
 import type { SqlBackend } from "../backend";
 import { chunkArr, newId, now } from "../util";
 import type { RecycleBinRow } from "../types";
+import { questionToTreeName, uniqueTreeName } from "../../tree/treeName";
 
 export class RecycleBinRepository {
   constructor(private readonly db: SqlBackend) {}
@@ -199,22 +200,4 @@ export class RecycleBinRepository {
   }
 }
 
-/** 用提问生成树名：压平空白、截断 20 字；空提问回退「恢复的树」 */
-function questionToTreeName(question: string): string {
-  const flat = (question ?? "").replace(/\s+/g, " ").trim();
-  if (!flat) return "恢复的树";
-  return flat.length > 20 ? `${flat.slice(0, 20)}…` : flat;
-}
 
-/** 树名去重：重名追加 (2) (3)… */
-function uniqueTreeName(base: string, used: Set<string>): string {
-  if (!used.has(base)) {
-    used.add(base);
-    return base;
-  }
-  let i = 2;
-  while (used.has(`${base} (${i})`)) i++;
-  const next = `${base} (${i})`;
-  used.add(next);
-  return next;
-}

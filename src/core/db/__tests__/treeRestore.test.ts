@@ -118,3 +118,18 @@ describe("删树 → 回收站恢复（方案 C）", () => {
     expect(treeIds).toContain(fixed?.treeId);
   });
 });
+
+describe("树名去重（treeRepo.create）", () => {
+  it("同名树自动追加 (2) (3)，不会出现两行同名", async () => {
+    const repos = await createTestDb();
+    const a = await repos.trees.create("我的项目");
+    const b = await repos.trees.create("我的项目");
+    const c = await repos.trees.create("我的项目");
+    expect(a.name).toBe("我的项目");
+    expect(b.name).toBe("我的项目 (2)");
+    expect(c.name).toBe("我的项目 (3)");
+    // createTestDb 里已经有「默认树」，同名也要让开
+    const d = await repos.trees.create("默认树");
+    expect(d.name).toBe("默认树 (2)");
+  });
+});

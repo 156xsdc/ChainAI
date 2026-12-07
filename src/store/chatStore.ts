@@ -51,6 +51,11 @@ import { confirmDialog } from "./dialogStore";
 import type { Document, DocRef, Note } from "../core/db";
 import { TreeService } from "../core/tree/treeService";
 import { getBranchLabel } from "../core/tree/branchLabel";
+import {
+  isPlaceholderTreeName,
+  questionToTreeName,
+  uniqueTreeName,
+} from "../core/tree/treeName";
 import type { Tree } from "../core/db/repositories/treeRepo";
 import {
   initAppDatabase,
@@ -577,6 +582,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch (err) {
       set({ uiError: `创建节点失败：${(err as Error).message}` });
       return false;
+    }
+
+    // 树自动命名：树名仍是占位名（默认树 / 新树）时，用这条消息命名（20 字）。
+    // 命中后名字不再占位，所以只会执行一次；用户手动改过的名字不会被覆盖。
+    if (treeId) {
+      try {
+        const treeRow = await repos.trees.getById(treeId);
+        if (treeRow && isPlaceholderTreeName(treeRow.name)) {
+          const used = new Set(
+            (await repos.trees.list())
+              .filter((t) => t.id !== treeId)
+              .map((t) => t.name)
+          );
+          const name = uniqueTreeName(questionToTreeName(trimmed), used);
+          await repos.trees.rename(treeId, name);
+          set({ trees: await repos.trees.list() });
+          useGraphStore.getState().bumpGraphVersion();
+        }
+      } catch {
+        // 命名失败不影响发送
+      }
     }
 
     // 资料引用持久化到节点（消息流按节点重建，必须落库才能一直显示）

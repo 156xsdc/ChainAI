@@ -4,8 +4,13 @@
  * - 测试环境：直接传入 NodeSqliteBackend
  */
 import Database from "@tauri-apps/plugin-sql";
-import { getAppDataDir, joinPath } from "../io/appPaths";
+import { IS_WINDOWS, getAppDataDir, joinPath } from "../io/appPaths";
 import { consolidateLegacyDbs } from "../io/legacyMigration";
+import {
+  migrateFromInstallDir,
+  rewriteStoredPaths,
+  type InstallDirMigrationReport,
+} from "../io/installMigration";
 import { SCHEMA_SQL } from "./schema";
 import { TauriSqlBackend, type SqlBackend } from "./backend";
 import { NodeRepository } from "./repositories/nodeRepo";
@@ -232,7 +237,13 @@ export function createRepositories(db: SqlBackend): AppRepositories {
  */
 export async function initAppDatabase(): Promise<AppRepositories> {
   const dataDir = await getAppDataDir();
+  let installMigration: InstallDirMigrationReport | null = null;
   if (dataDir) {
+    // Windows 历史布局：数据在 exe 同目录（卸载即丢）。首次启动搬到系统数据目录，
+    // 旧文件保留不删；非 Windows 是空操作。
+    if (IS_WINDOWS) {
+      installMigration = await migrateFromInstallDir(dataDir).catch(() => null);
+    }
     // 历史脏库收敛：早期路径拼接 bug 在 macOS/Linux 上生成了「文件名带反斜杠」
     // 的多个独立库，先合并到规范路径 dir/chainai.db（幂等，原件留备份）
     await consolidateLegacyDbs(dataDir).catch(() => null);
@@ -243,6 +254,14 @@ export async function initAppDatabase(): Promise<AppRepositories> {
   const db = await loadDatabase(dbPath, dataDir);
   const backend = new TauriSqlBackend(db);
   await initSchema(backend);
+  // 刚从安装目录搬过来的库：把便签/资料的绝对路径改到新目录
+  if (installMigration?.migrated) {
+    await rewriteStoredPaths(
+      backend,
+      installMigration.source,
+      installMigration.target
+    ).catch(() => {});
+  }
   return createRepositories(backend);
 }
 

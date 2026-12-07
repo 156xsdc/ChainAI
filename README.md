@@ -133,18 +133,20 @@ src/
 
 数据目录按平台决定（**绝不放 `.app` 包内**：包内是签名只读区，升级会整包替换）：
 
-| 类型 | macOS / Linux | Windows 安装版 |
-| --- | --- | --- |
-| 数据库 `chainai.db` | `~/Library/Application Support/com.16576.chainai/` | 安装目录下 |
-| 资料原文件 | `…/attachments/` | 安装目录 `attachments/` |
-| 自动备份（JSON） | `…/backups/` | 安装目录 `backups/` |
-| 错误日志 | `…/chainai-error.log` | 安装目录 `chainai-error.log` |
-| 历史迁移备份 | `…/legacy-db-backup/` | — |
+| 类型 | 路径（所有平台统一） |
+| --- | --- |
+| 数据目录 | macOS：`~/Library/Application Support/com.16576.chainai/`<br>Windows：`%APPDATA%\com.16576.chainai\` |
+| 数据库 | `chainai.db` |
+| 资料原文件 | `attachments/` |
+| 便签（Markdown） | `notes/`（可在「设置 → 便签存储」自定义） |
+| 自动备份（JSON） | `backups/` |
+| 错误日志 | `chainai-error.log` |
+| 历史迁移备份 | `legacy-db-backup/` |
 
 - 开发模式与安装版使用同一个数据目录（`app_config_dir`）
-- 便签默认存 `…/notes/`，可在「设置 → 便签存储」自定义
+- **Windows 历史布局迁移**：旧版把数据放在 exe 同目录，卸载/清理安装目录会连库一起删掉。现在首次启动会把 `chainai.db`（只拷主库）、`notes/`、`attachments/`、`backups/` 复制到 `%APPDATA%`，并把库里记录的绝对路径改到新目录；**旧目录文件保留不删**（确认无误后可手动清理）
 - macOS 首次启动会自动把历史散落的数据库收敛到规范路径（原件留在 `legacy-db-backup/`，不删除）
-- 设置 → 数据管理 → 「打开数据目录」可在访达中直接定位
+- 设置 → 数据管理 → 「打开数据目录」可定位到该目录
 
 ## 🚢 分支与发布
 

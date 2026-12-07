@@ -76,18 +76,103 @@ fn copy_file(src: String, dst: String) -> Result<(), String> {
 /// `~/Library/Application Support/<identifier>/`。
 #[tauri::command]
 fn app_data_dir(app: tauri::AppHandle) -> Result<String, String> {
-    #[cfg(windows)]
-    if !cfg!(debug_assertions) {
-        return std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .map(|d| d.to_string_lossy().to_string())
-            .ok_or_else(|| "无法确定可执行文件目录".to_string());
-    }
+    // 所有平台统一放系统应用数据目录：
+    // - macOS：.app 包内只读，升级会整包替换
+    // - Windows：以前放 exe 同目录，卸载/清理安装目录会把聊天记录一起删掉
+    //   （老用户的既有数据由 migrate_from_install_dir 一次性搬过来）
     app.path()
         .app_config_dir()
         .map(|p| p.to_string_lossy().to_string())
         .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct InstallDirMigration {
+    /// 旧数据所在目录（可执行文件目录）
+    source: String,
+    /// 新数据目录
+    target: String,
+    /// 是否真的发生了迁移
+    migrated: bool,
+    /// 复制过去的文件
+    copied: Vec<String>,
+    /// 跳过的原因（同目录 / 目标已有库 / 旧目录没有库）
+    skipped: Option<String>,
+}
+
+/// 递归复制目录，**只补缺失文件**，不覆盖已有文件
+fn copy_missing_files(
+    src: &std::path::Path,
+    dst: &std::path::Path,
+    copied: &mut Vec<String>,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_missing_files(&from, &to, copied)?;
+        } else if !to.exists() {
+            if let Some(parent) = to.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            std::fs::copy(&from, &to)?;
+            copied.push(to.to_string_lossy().to_string());
+        }
+    }
+    Ok(())
+}
+
+/// 从「安装目录」迁移数据到新的数据目录（一次性、幂等）
+///
+/// 背景：Windows 以前把数据放在 exe 同目录，卸载/清理安装目录会连同数据库一起删掉。
+/// 现在统一到 `%APPDATA%\<identifier>\`；老用户首次启动时把
+/// `chainai.db`（只拷主库，绝不拷 -wal/-shm）、`notes/`、`attachments/`、`backups/`
+/// 复制过来。**旧目录的文件一律保留**，不做删除。
+#[tauri::command]
+fn migrate_from_install_dir(target: String) -> Result<InstallDirMigration, String> {
+    let target_dir = std::path::PathBuf::from(&target);
+    let source_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .ok_or_else(|| "无法确定安装目录".to_string())?;
+
+    let mut report = InstallDirMigration {
+        source: source_dir.to_string_lossy().to_string(),
+        target: target_dir.to_string_lossy().to_string(),
+        ..Default::default()
+    };
+
+    if source_dir == target_dir {
+        report.skipped = Some("安装目录与数据目录相同（开发模式）".to_string());
+        return Ok(report);
+    }
+    if target_dir.join("chainai.db").exists() {
+        report.skipped = Some("目标目录已有数据库，跳过迁移".to_string());
+        return Ok(report);
+    }
+    let src_db = source_dir.join("chainai.db");
+    if !src_db.exists() {
+        report.skipped = Some("安装目录没有旧数据库".to_string());
+        return Ok(report);
+    }
+
+    std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    // 只拷主库：-wal/-shm 与特定库绑定，拷错会判定数据库损坏
+    std::fs::copy(&src_db, target_dir.join("chainai.db")).map_err(|e| e.to_string())?;
+    report.copied.push("chainai.db".to_string());
+
+    for name in ["notes", "attachments", "backups"] {
+        let from = source_dir.join(name);
+        if from.is_dir() {
+            copy_missing_files(&from, &target_dir.join(name), &mut report.copied)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    report.migrated = true;
+    Ok(report)
 }
 
 /// 空库体积阈值：只有建表语句、没有任何对话的库约 4KB
@@ -257,7 +342,8 @@ pub fn run() {
             write_binary_file,
             copy_file,
             app_data_dir,
-            migrate_legacy_dbs
+            migrate_legacy_dbs,
+            migrate_from_install_dir
         ])
         .setup(|app| {
             setup_tray(app)?;

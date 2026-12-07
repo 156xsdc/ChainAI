@@ -161,6 +161,17 @@ export async function initSchema(db: SqlBackend): Promise<void> {
   } catch {
     // 列已存在
   }
+  // 兼容旧库：recycle_bin 表补充原树信息（恢复时按原名重建树）
+  for (const sql of [
+    `ALTER TABLE recycle_bin ADD COLUMN origin_tree_id TEXT`,
+    `ALTER TABLE recycle_bin ADD COLUMN origin_tree_name TEXT`,
+  ]) {
+    try {
+      await db.execute(sql);
+    } catch {
+      // 列已存在
+    }
+  }
   // 默认树：无树时创建；旧节点归入默认树
   const treeRows = await db.select<{ id: string }>(`SELECT id FROM trees LIMIT 1`);
   if (treeRows.length === 0) {
@@ -192,6 +203,17 @@ export async function initSchema(db: SqlBackend): Promise<void> {
       `UPDATE nodes SET tree_id = ? WHERE tree_id IS NULL OR tree_id = ''`,
       [firstTree[0].id]
     );
+    // 迁移：修复孤儿节点（tree_id 指向已不存在的树）。
+    // SQLite 默认不启用外键，旧版本删树时 `ON DELETE CASCADE` 实际没生效，
+    // 这些节点在树状图里看不见、切换树里也没有对应的树。
+    await db
+      .execute(
+        `UPDATE nodes SET tree_id = ?
+         WHERE tree_id IS NOT NULL AND tree_id <> ''
+           AND tree_id NOT IN (SELECT id FROM trees)`,
+        [firstTree[0].id]
+      )
+      .catch(() => {});
   }
   // 迁移：把已有便签的分类目录同步到 directories 表（幂等）
   const noteCats = await db.select<{ category: string }>(

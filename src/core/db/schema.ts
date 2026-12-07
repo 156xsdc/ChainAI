@@ -147,6 +147,9 @@ export const SCHEMA_SQL: string[] = [
     id         TEXT PRIMARY KEY,
     node_id    TEXT NOT NULL,
     session_id TEXT,
+    /* 删树时记录原树信息：恢复时原树已被删则按原名重建 */
+    origin_tree_id   TEXT,
+    origin_tree_name TEXT,
     deleted_at TEXT NOT NULL DEFAULT (datetime('now')),
     expires_at TEXT NOT NULL DEFAULT (datetime('now', '+30 days'))
   )`,

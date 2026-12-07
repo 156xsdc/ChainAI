@@ -1224,11 +1224,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let deletedNodes = 0;
     let deletedTrees = 0;
     for (const treeId of treeIds) {
+      const treeRow = await repos.trees.getById(treeId);
       // 树内活跃节点：软删除 + 进回收站（可恢复）
       const nodes = await repos.nodes.getAllActive(treeId);
       if (nodes.length > 0) {
         await repos.nodes.softDeleteMany(nodes.map((n) => n.id));
-        await repos.recycleBin.addMany(nodes.map((n) => n.id));
+        // 记下原树 id / 名字：恢复时若原树已被删，能按原名重建
+        await repos.recycleBin.addMany(
+          nodes.map((n) => n.id),
+          treeRow ? { id: treeRow.id, name: treeRow.name } : null
+        );
         deletedNodes += nodes.length;
       }
       // 清理该树的会话（避免孤儿会话残留）

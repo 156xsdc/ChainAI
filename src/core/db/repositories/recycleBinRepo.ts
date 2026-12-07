@@ -17,16 +17,35 @@ export class RecycleBinRepository {
     );
   }
 
-  /** 批量记录（分块，避免超过 SQLite 999 变量上限） */
-  async addMany(nodeIds: string[]): Promise<void> {
+  /**
+   * 批量记录（分块，避免超过 SQLite 999 变量上限）
+   * origin：原树信息。删树时带上来，恢复时就能按原名重建树，
+   * 而不是用节点提问临时命名（方案 C）。
+   */
+  async addMany(
+    nodeIds: string[],
+    origin?: { id: string; name: string } | null
+  ): Promise<void> {
     const ts = now();
+    const originId = origin?.id ?? null;
+    const originName = origin?.name ?? null;
     for (const chunk of chunkArr(nodeIds, 200)) {
       const rows = chunk
-        .map(() => "(?, ?, NULL, ?, datetime('now', '+30 days'))")
+        .map(
+          () =>
+            "(?, ?, NULL, ?, ?, ?, datetime('now', '+30 days'))"
+        )
         .join(",");
-      const params = chunk.flatMap((id) => [newId(), id, ts]);
+      const params = chunk.flatMap((id) => [
+        newId(),
+        id,
+        ts,
+        originId,
+        originName,
+      ]);
       await this.db.execute(
-        `INSERT INTO recycle_bin (id, node_id, session_id, deleted_at, expires_at)
+        `INSERT INTO recycle_bin
+           (id, node_id, session_id, deleted_at, origin_tree_id, origin_tree_name, expires_at)
          VALUES ${rows}`,
         params
       );
@@ -66,9 +85,11 @@ export class RecycleBinRepository {
       id: string;
       tree_id: string;
       question: string;
+      origin_tree_name: string | null;
     }>(
-      `SELECT n.id, n.tree_id, n.question
+      `SELECT n.id, n.tree_id, n.question, rb.origin_tree_name
          FROM nodes n
+         LEFT JOIN recycle_bin rb ON rb.node_id = n.id
         WHERE n.id IN (${placeholders})
           AND n.tree_id IS NOT NULL
           AND n.tree_id NOT IN (SELECT id FROM trees)
@@ -77,16 +98,26 @@ export class RecycleBinRepository {
     );
 
     if (orphans.length > 0) {
-      const groups = new Map<string, { ids: string[]; name: string }>();
+      const groups = new Map<
+        string,
+        { ids: string[]; name: string; fromOrigin: boolean }
+      >();
       for (const row of orphans) {
+        const originName = (row.origin_tree_name ?? "").trim();
         const g = groups.get(row.tree_id);
         if (g) {
           g.ids.push(row.id);
+          // 有「原树名」就优先用（比用提问临时命名更还原）
+          if (!g.fromOrigin && originName) {
+            g.name = originName;
+            g.fromOrigin = true;
+          }
         } else {
-          // 组内最早的那个节点的提问作为树名
           groups.set(row.tree_id, {
             ids: [row.id],
-            name: questionToTreeName(row.question),
+            // 组内最早的那个节点：有原树名用原名，否则用它的提问
+            name: originName || questionToTreeName(row.question),
+            fromOrigin: originName.length > 0,
           });
         }
       }

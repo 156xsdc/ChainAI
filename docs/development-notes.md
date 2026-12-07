@@ -63,10 +63,8 @@ npm run tauri build -- --bundles app,dmg
 ### 关键约束（都是踩坑换来的）
 
 1. **Node 22**：CI 与本地一致；Node 20 下 `better-sqlite3` 加载失败。
-2. **Windows 不跑测试**：
-   - `better-sqlite3` 在 Node 22 下没有预编译包时会退化成 node-gyp 源码编译
-   - `windows-latest` 没有 MSVC → `gyp ERR! find VS ... "Desktop development with C++" workload`
-   - 处理：Windows 用 `npm ci --ignore-scripts`（跳过原生模块），只跑 `tsc`；**测试由 macOS / ubuntu 覆盖**
+2. **Windows 的 `npm ci` 不能装原生依赖，也不跑单测**（详见下面 §3.1）
+   - 结果：Windows job = `npm ci --ignore-scripts` → `tsc` → `tauri build`；TS 单测由 macOS / ubuntu 覆盖
 3. **macOS 必须 ad-hoc 签名**（`APPLE_SIGNING_IDENTITY: "-"`），否则产物损坏。
 4. **版本一致性校验**：构建前比对 `tag` 与 `tauri.conf.json` 的 version，不一致直接失败。
    手动触发（`workflow_dispatch`）时跳过该校验。
@@ -74,6 +72,71 @@ npm run tauri build -- --bundles app,dmg
    **Settings → Actions → General → Workflow permissions 也必须是 "Read and write"**，否则上传 403。
 6. **失败自诊断**：公开仓库读不到 job 日志（需 admin），所以失败步骤会把 `node/npm` 版本与日志尾部
    打成 `::error::`，可以通过 check-run annotations 接口读到真正的报错。
+
+### 3.1 Windows CI 构建的坑（完整记录）
+
+**现象**：`Release` 工作流里 macOS 一路绿，Windows 卡在 `npm ci`，86 秒左右失败；
+overall run 显示 failure，但 job 日志需要仓库 admin 才能下载，看不到具体原因。
+
+**真实报错**（靠 §7.4 的 annotation 输出才读到）：
+
+```
+npm error gyp ERR! find VS https://github.com/nodejs/node-gyp#on-windows
+npm error gyp ERR! find VS You need to install the latest version of Visual Studio
+npm error gyp ERR! find VS including the "Desktop development with C++" workload.
+npm error gyp ERR! not looking for VS2017 as it is only supported up to Node.js 21
+npm ci failed :: v22.23.5 / 10.9.9
+```
+
+**根因链**：
+
+1. `better-sqlite3@13` 声明 `engines.node >= 22`（CI 原来是 Node 20，先修成 22）
+2. Node 22 下 `prebuild-install` 没拿到匹配的预编译包（win32-x64 / ABI 127）→ 退化为 `node-gyp rebuild`
+3. `windows-latest` runner 上 node-gyp 找不到 MSVC（VS / C++ 工作负载）→ 编译失败
+4. `npm ci` 失败 → 后面所有步骤跳过 → 整个 release 失败
+
+**为什么可以跳过它**：`better-sqlite3` 是 **devDependency，只有 vitest 的测试后端用它**
+（生产用 `tauri-plugin-sql`，Tauri 构建根本不加载它）。所以：
+
+- Windows 跳过原生模块安装，**不影响打包**
+- 代价只是"Windows 上不跑 TS 单测"；Rust 侧编译仍会被 `tauri-action` 覆盖
+  （像 `RunEvent::Reopen` 这类 Windows 编译错误，依然会在构建阶段暴露）
+
+**当前做法**（`release.yml`）：
+
+```yaml
+- name: Install deps
+  shell: bash
+  run: |
+    set -o pipefail
+    node -v; npm -v
+    if [ "$RUNNER_OS" = "Windows" ]; then
+      npm ci --ignore-scripts --no-audit --no-fund     # 跳过原生模块
+    else
+      npm ci --no-audit --no-fund
+    fi 2>&1 | tee npm-ci.log || {
+      echo "::error title=npm ci failed::$(node -v) / $(npm -v)"
+      tail -n 25 npm-ci.log | while IFS= read -r line; do echo "::error::$line"; done
+      exit 1
+    }
+
+- name: Typecheck & test (macOS / Linux)
+  if: runner.os != 'Windows'
+  run: npx tsc --noEmit && npm test
+
+- name: Typecheck (Windows)
+  if: runner.os == 'Windows'
+  run: npx tsc --noEmit
+```
+
+**如果想在 Windows 上跑单测**（备选，未采用）：
+
+- 在 job 里装 C++ 工具链后再 `npm ci`（如 `ilammy/msvc-dev-cmd`，前提是镜像里有 VS），构建时间会明显变长
+- 或者给 Windows 单独装 `windows-latest` 之外的镜像 / self-hosted runner
+- 或者把测试后端换成纯 JS/WASM 的 sqlite（改动大，没必要）
+
+**判读技巧**：Windows 的 `npm ci` **耗时**也能提示方向 ——
+正常下载约 20s；80s 以上失败基本是"在编译原生模块"。
 
 ### 发布流程
 

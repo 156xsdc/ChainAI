@@ -33,6 +33,7 @@ import {
   readFileBase64,
 } from "../core/io/files";
 import { compressImage, guessImageMime } from "../core/images/compress";
+import { getLastInstallMigration } from "../core/io/installMigration";
 import type { ChatImage } from "../core/ai/types";
 import { extractPdfText } from "../core/pdf/extract";
 import { buildDocContext, type DocContextBlock } from "../core/documents/context";
@@ -290,6 +291,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
         : null;
       set({ repos, treeService, trees, currentTreeId });
       if (currentTreeId) void get().loadDocuments();
+      // 首次从「安装目录」迁移过数据：告诉用户一声（旧目录保留，可手动清理）
+      const migration = getLastInstallMigration();
+      if (migration?.migrated) {
+        const extra =
+          (migration.sourceWalBytes ?? 0) > 0
+            ? "；旧目录有未合并的 WAL，极少量的最新改动可能没有迁过来"
+            : "";
+        set({
+          notice: `📦 已把数据从安装目录迁移到系统数据目录（旧文件保留，可手动清理）${extra}`,
+          noticeTone: "info",
+        });
+      }
       if (saved) {
         const node = await repos.nodes.getNode(saved);
         if (node) set({ currentNodeId: node.id });

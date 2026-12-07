@@ -26,6 +26,15 @@ export interface InstallDirMigrationReport {
   copied: string[];
   /** 跳过原因 */
   skipped?: string | null;
+  /** 旧库里未合并的 WAL 字节数（>0 表示可能有少量最新写入没被迁走） */
+  sourceWalBytes?: number;
+}
+
+/** 最近一次迁移结果（供启动提示使用，避免重复读） */
+let lastReport: InstallDirMigrationReport | null = null;
+
+export function getLastInstallMigration(): InstallDirMigrationReport | null {
+  return lastReport;
 }
 
 /** 执行一次迁移（幂等；非 Tauri 环境返回 null） */
@@ -34,9 +43,11 @@ export async function migrateFromInstallDir(
 ): Promise<InstallDirMigrationReport | null> {
   if (!inTauri) return null;
   try {
-    return await invoke<InstallDirMigrationReport>("migrate_from_install_dir", {
-      target,
-    });
+    lastReport = await invoke<InstallDirMigrationReport>(
+      "migrate_from_install_dir",
+      { target }
+    );
+    return lastReport;
   } catch {
     return null;
   }

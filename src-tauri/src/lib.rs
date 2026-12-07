@@ -99,6 +99,8 @@ struct InstallDirMigration {
     copied: Vec<String>,
     /// 跳过的原因（同目录 / 目标已有库 / 旧目录没有库）
     skipped: Option<String>,
+    /// 旧目录里未合并的 WAL 字节数（>0 表示可能有少量最新写入没被迁走）
+    source_wal_bytes: u64,
 }
 
 /// 递归复制目录，**只补缺失文件**，不覆盖已有文件
@@ -197,6 +199,12 @@ fn migrate_from_install_dir(target: String) -> Result<InstallDirMigration, Strin
     // 只拷主库：-wal/-shm 与特定库绑定，拷错会判定数据库损坏
     std::fs::copy(&src_db, target_dir.join("chainai.db")).map_err(|e| e.to_string())?;
     report.copied.push("chainai.db".to_string());
+
+    // 主库永远是最后一致快照，丢的只是未 checkpoint 的少量写入。
+    // 这里记录旧库 WAL 大小，前端据此提示用户（而不是冒险把 WAL 拷过来 —— 拷错会判库损坏）
+    report.source_wal_bytes = std::fs::metadata(with_suffix(&src_db, "-wal"))
+        .map(|m| m.len())
+        .unwrap_or(0);
 
     for name in ["notes", "attachments", "backups"] {
         let from = source_dir.join(name);

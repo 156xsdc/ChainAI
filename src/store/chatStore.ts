@@ -913,7 +913,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       // 原文件复制到数据目录 attachments/（数据自包含，原文件删了也能重解析）
       const dataDir = await getAppDataDir();
-      const fileName = path.split("/").pop() ?? "document.pdf";
+      // 兼容 Windows 反斜杠路径
+      const fileName = path.split(/[\\/]/).pop() ?? "document.pdf";
       let storedPath = path;
       if (dataDir) {
         const dir = joinPath(dataDir, "attachments");
@@ -954,7 +955,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const compressed = await compressImage(base64, guessImageMime(path));
 
       // 压缩后的图片写进数据目录（发送时直接读这份，避免每次重压）
-      const fileName = path.split("/").pop() ?? "image.jpg";
+      // 兼容 Windows 反斜杠路径
+      const fileName = path.split(/[\\/]/).pop() ?? "image.jpg";
       const dataDir = await getAppDataDir();
       let storedPath = path;
       if (dataDir) {

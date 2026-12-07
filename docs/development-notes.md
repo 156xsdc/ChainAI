@@ -140,3 +140,113 @@ git tag v0.1.1 && git push origin main --tags
 
 从 **0.1.0** 起统一：单一主干、单一版本号、一个 release 两个平台产物。
 `0.0.18` ～ `0.0.21` 是本地构建、从未发布，内容已并入 0.1.0。
+
+---
+
+## 7. 维护操作手册
+
+### 7.1 修改已发布 Release 的正文
+
+两种方式，按有没有 `gh` CLI 选：
+
+```bash
+# 方式 A（推荐）：gh CLI，已登录即可
+gh release edit v0.1.0 --notes-file notes.md
+
+# 方式 B：REST API（PATCH 正文；正文是纯文本，Markdown 会原样渲染）
+#   需要 token：环境变量 GITHUB_TOKEN，或复用本机 git 凭据
+curl -X PATCH \
+  -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/vnd.github+json" \
+  https://api.github.com/repos/156xsdc/ChainAI/releases/<release_id> \
+  -d "$(jq -Rn --rawfile b notes.md '{body:$b}')"
+```
+
+- `release_id` 用 `GET /releases/tags/v0.1.0` 拿；**草稿** release 用这个接口需要授权，未授权返回 404
+- 本机没有 `gh` 时，可以从 git 凭据助手取 token：
+  `printf "protocol=https\nhost=github.com\n\n" | git credential fill`
+  ⚠️ **不要把 token 打印到终端/日志**（用 `sed 's/password=.*/password=***/'` 之类遮蔽）
+- 给旧 release 加提示时**保留原文、在前面插入**，并做成幂等（`body.startsWith(前缀)` 就跳过）
+
+### 7.2 归档 / 删除旧分支
+
+分支上的提交**如果没合入 main**，直接删会永久丢历史。正确顺序：
+
+```bash
+git fetch origin <旧分支>
+# 1) 先打 tag 保住可达性（tag 名建议带语义，如 legacy/windows-0.0.16）
+git tag -a legacy/windows-0.0.16 -m "留档说明" origin/<旧分支>
+git push origin legacy/windows-0.0.16
+# 2) 再删分支（远端 + 本地）
+git push origin --delete <旧分支>
+git branch -D <旧分支>        # 本地有的话
+```
+
+### 7.3 重新触发发布
+
+**同一个 tag 重复 push 不会触发 workflow**。要重发必须：
+
+```bash
+git push origin --delete v0.1.0
+git tag -d v0.1.0
+git tag -a v0.1.0 -m "..." <新的 commit>
+git push origin v0.1.0
+```
+
+tag 指向的 commit 必须满足 `tauri.conf.json` 的 version == tag（CI 会校验）。
+
+### 7.4 在没有 admin 权限时看 CI 报错
+
+公开仓库的 job 日志需要 admin 才能下载（`403`）。替代手段：
+
+1. **check-run annotations**（公开可读）—— 我们让失败步骤把关键日志以 `::error::` 输出，
+   `GET /repos/{owner}/{repo}/check-runs/{id}/annotations` 就能看到真实报错
+2. **步骤耗时**——`GET /repos/{owner}/{repo}/actions/runs/{id}/jobs`，哪一步失败、耗时多少一目了然
+   （例如 `npm ci` 86s 失败 ≈ 原生模块编译失败；23s 成功 ≈ 正常下载）
+
+---
+
+## 8. 踩坑清单（症状 → 原因 → 处理）
+
+### 构建 / 环境
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| `ld: unknown architecture` / `tapi error: malformed file` | CLT 的 SDK 与链接器版本不匹配（常见于残留的 beta SDK） | 构建时指定 `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX<ver>.sdk` |
+| 产物双击提示「已损坏」 | Tauri 找不到签名身份会**跳过 codesign**，linker 的临时签名随即失效 | 显式 `APPLE_SIGNING_IDENTITY="-"`（ad-hoc） |
+| CI `Test` 失败、`Typecheck` 通过 | 依赖要求 Node ≥22，CI 用 20 → 原生模块加载失败 | 工作流 `node-version: 22`；`package.json` 声明 `engines` |
+| Windows `npm ci` 失败：`gyp ERR! find VS ... Desktop development with C++` | `better-sqlite3` 无预编译包时退化为源码编译，runner 无 MSVC | Windows：`npm ci --ignore-scripts`（跳过原生模块）+ 只跑 `tsc`；测试交给 macOS/ubuntu |
+| `bump` 在 Windows 上漏改 `Cargo.lock` | Windows 检出的 `Cargo.lock` 是 CRLF，正则只认 `\n` | 正则用 `\r?\n` |
+| `package-lock` 被整文件重写（满屏 diff） | `JSON.stringify` 输出 LF，原文件可能是 CRLF | 目前仓库行尾设置正常；若出现，按原文件行尾回写 |
+
+### 运行时 / 代码
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| Windows/Linux 编译失败：`no variant Reopen` | `RunEvent::Reopen` 是 macOS 专有变体 | 用 `#[cfg(target_os = "macos")]` 包住；非 macOS 分支显式忽略参数 |
+| 导入 PDF/图片时文件名变成整条路径 | `path.split("/")` 在 Windows 反斜杠路径上取不到文件名 | `split(/[\\/]/)` |
+| Windows 上便签分类「项目A」变「项目a」 | 用归一化（小写）后的路径做展示 | 展示用 `unifySlashes`，比较才用 `normalizePath`（小写） |
+| 点按钮没反应（复制提问） | `const handler` 定义在 `if (role === "user") return ...` 之后 → TDZ 报错 | handler 定义放在所有早退分支之前 |
+| 下拉菜单点第二次还是展开 | 「点外部关闭」的 ref 挂在菜单上，点按钮被判为外部点击，close 与 toggle 互相打断 | ref 挂到**包含按钮 + 菜单**的容器 |
+| 引用后模型答非所问、回答重复出现两次 | 把被引用节点的「问题 + 回答」整段搬到对话末尾，破坏了时间顺序 | 命中上下文时**就地标记** `⟦引用开始⟧…⟦引用结束⟧` + 段落位置；未命中才补出处 |
+| 改了「最大 Token」但预检永远 8000 | 「最大 Token」是 `maxTokens`（输出上限），预检读的是 `ai.contextLimit` | 新增 `ProviderConfig.contextLimit`；解析顺序 配置 → 自动学习 → 8000 |
+| 长对话首字很慢 | 每轮都为同一段历史重新生成摘要 | 设置里可关闭压缩；根治需「滚动摘要 + 缓存」（未做） |
+
+### 数据 / 迁移
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| 升级/重装后「聊天记录没了」 | `joinPath` 把所有平台都拼 `\`，macOS 上绝对路径变相对路径 → 每个启动位置一个独立库 | 路径平台化 + 数据目录统一到 `app_config_dir` + 启动时收敛历史脏库 |
+| 数据库 `malformed` | 把别的库的 `-wal`/`-shm` 拷到目标库旁边 | **只拷主库**，WAL 永不单独拷贝 |
+| Windows 升级后看不到安装目录里的数据 | 目标已有 dev 库（小）时「存在即跳过」 | 按数据量判断：目标更大才跳过；否则备份后覆盖（`chainai.db.before-install-*`） |
+| 删树后从回收站恢复「哪里都看不到」 | 节点 `tree_id` 指向已删除的树（SQLite 默认不启用外键，级联从未生效） | 删树时记录原树 id/名字；恢复按原名重建；启动时修复历史孤儿 |
+| 便签目录有 `.md` 但面板看不到 | 列表读的是 DB 记录，文件只是正文 | 设置 → 便签存储 →「修复便签索引」 |
+
+### CI / 发布
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| 公开仓库看不到 job 日志（403） | 下载日志需要 admin | 失败步骤输出 `::error::`，读 check-run annotations |
+| Release 上传 403 | `GITHUB_TOKEN` 默认只读 | workflow 声明 `permissions: contents: write`，且仓库 Settings → Actions 设为 Read and write |
+| 手动触发时版本校验必挂 | `workflow_dispatch` 的 `github.ref_name` 是分支名 | 校验步骤加 `if: startsWith(github.ref, 'refs/tags/')` |
+| macOS 构建在 CI 失败 | 项目默认 `bundle.targets` 是 Windows 的 `nsis` | macOS 用 `--bundles app,dmg` |

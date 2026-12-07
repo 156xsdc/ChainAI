@@ -54,13 +54,20 @@ jobs:
 
       # 失败时把关键报错打成 annotation —— 公开仓库无需 admin 也能从 API 读到，
       # 否则 Windows / Linux 的构建失败只能靠人去网页翻日志。
+      # Windows runner 没有 MSVC，而 better-sqlite3（devDependency，仅测试用）
+      # 在 Node 22 下拿不到预编译包会退化成源码编译 → gyp ERR! find VS。
+      # 测试放到 macOS / ubuntu 跑，Windows 只做类型检查 + 打包。
       - name: Install deps
         shell: bash
         run: |
           set -o pipefail
           node -v
           npm -v
-          npm ci --no-audit --no-fund 2>&1 | tee npm-ci.log || {
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm ci --no-audit --no-fund
+          fi 2>&1 | tee npm-ci.log || {
             echo "::error title=npm ci failed::$(node -v) / $(npm -v)"
             tail -n 25 npm-ci.log | while IFS= read -r line; do
               echo "::error::$line"
@@ -68,7 +75,8 @@ jobs:
             exit 1
           }
 
-      - name: Typecheck & test
+      - name: Typecheck & test (macOS / Linux)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -o pipefail
@@ -78,6 +86,16 @@ jobs:
           }
           npm test 2>&1 | tee test.log || {
             tail -n 30 test.log | while IFS= read -r line; do echo "::error title=test::$line"; done
+            exit 1
+          }
+
+      - name: Typecheck (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -o pipefail
+          npx tsc --noEmit 2>&1 | tee tsc.log || {
+            tail -n 15 tsc.log | while IFS= read -r line; do echo "::error title=tsc::$line"; done
             exit 1
           }
 

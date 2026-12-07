@@ -276,12 +276,21 @@ pub fn run() {
             // macOS：应用「没有可见窗口」时点 Dock 图标 / 从启动器重新激活，
             // 系统发的是 Reopen 事件而不是新建窗口。不处理的话表现就是
             // 「最小化或关闭到托盘久了，再点图标没反应、打不开」。
-            if let tauri::RunEvent::Reopen { .. } = event {
-                if let Some(window) = app_handle.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
+            // 注意：RunEvent::Reopen 是 macOS 专有变体，其他平台必须用 cfg 隔开，
+            // 否则 Windows / Linux 编译直接失败（E0599: no variant named `Reopen`）。
+            #[cfg(target_os = "macos")]
+            {
+                if let tauri::RunEvent::Reopen { .. } = event {
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                 }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (app_handle, event);
             }
         });
 }

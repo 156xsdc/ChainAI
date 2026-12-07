@@ -4,7 +4,17 @@
  * 持久化到 settings('ai.providers')
  */
 import { useEffect, useRef, useState } from "react";
-import { Check, Download, FolderOpen, Plus, RefreshCw, Trash2, Upload, Trash } from "lucide-react";
+import {
+  Check,
+  Download,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  Trash,
+  Wrench,
+} from "lucide-react";
 import { providerManager } from "../../core/ai/manager";
 import type { ProviderConfig, ProviderId } from "../../core/ai/types";
 import {
@@ -49,6 +59,7 @@ export function SettingsDialog({
   const exportMarkdown = useChatStore((s) => s.exportMarkdown);
   const importMarkdown = useChatStore((s) => s.importMarkdown);
   const importDeepSeekExport = useChatStore((s) => s.importDeepSeekExport);
+  const repairNotesIndex = useChatStore((s) => s.repairNotesIndex);
   const cleanupNow = useChatStore((s) => s.cleanupNow);
   const backupNow = useChatStore((s) => s.backupNow);
   const [cleanupEnabled, setCleanupEnabled] = useState(true);
@@ -585,6 +596,18 @@ export function SettingsDialog({
               title={`便签以独立 Markdown 文件存储于此目录；在便签板中设置"分类"可创建子目录。修改路径后，新便签写入新位置（已有便签文件不自动迁移）。`}
             >
               便签以独立 Markdown 文件存储于此目录，分类可创建子目录；修改路径后新便签写入新位置
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => void repairNotesIndex()}
+                className="flex shrink-0 items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-[11px] text-neutral-600 hover:bg-neutral-100"
+                title="扫描便签目录，为有文件但没有记录的 .md 补建便签条目（不删除任何文件）"
+              >
+                <Wrench size={12} /> 修复便签索引
+              </button>
+              <span className="min-w-0 flex-1 truncate text-[10px] text-neutral-400">
+                目录里有 .md 但面板看不到时用这个
+              </span>
             </div>
           </div>
         </div>

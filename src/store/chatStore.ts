@@ -34,6 +34,7 @@ import {
 } from "../core/io/files";
 import { compressImage, guessImageMime } from "../core/images/compress";
 import { getLastInstallMigration } from "../core/io/installMigration";
+import { repairNoteIndex } from "../core/notes/repair";
 import type { ChatImage } from "../core/ai/types";
 import { extractPdfText } from "../core/pdf/extract";
 import { buildDocContext, type DocContextBlock } from "../core/documents/context";
@@ -166,6 +167,8 @@ interface ChatState {
   /** 便签变化版本号（便签板实时刷新） */
   noteVersion: number;
   bumpNoteVersion: () => void;
+  /** 扫描便签目录，为缺失记录的 .md 补建元数据 */
+  repairNotesIndex: () => Promise<void>;
   /** 收藏变化版本号（收藏夹实时刷新） */
   favVersion: number;
   bumpFavVersion: () => void;
@@ -895,6 +898,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
   favVersion: 0,
 
   bumpNoteVersion: () => set((s) => ({ noteVersion: s.noteVersion + 1 })),
+
+  repairNotesIndex: async () => {
+    const { repos } = get();
+    if (!repos) return;
+    try {
+      const r = await repairNoteIndex(repos);
+      get().bumpNoteVersion();
+      const parts = [`扫描 ${r.scanned} 个 md 文件`, `补建 ${r.added} 条记录`];
+      if (r.missingFiles > 0) {
+        parts.push(`${r.missingFiles} 条记录找不到文件（未删除）`);
+      }
+      set({
+        notice: `🧰 便签索引已修复：${parts.join("，")}`,
+        noticeTone: "success",
+      });
+    } catch (err) {
+      set({ uiError: `修复便签索引失败：${(err as Error).message}` });
+    }
+  },
   bumpFavVersion: () => set((s) => ({ favVersion: s.favVersion + 1 })),
   loadDocuments: async () => {
     const { repos, currentTreeId } = get();

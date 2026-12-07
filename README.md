@@ -174,6 +174,7 @@ git tag v0.1.0 && git push origin main --tags
 ## 📄 更多
 
 - 版本历史见 [CHANGELOG.md](./CHANGELOG.md)
+- 环境要求 / 平台差异 / CI 与发布 / 数据迁移注意事项见 [docs/development-notes.md](./docs/development-notes.md)
 - 素材出处见 [CREDITS.md](./CREDITS.md)（应用图标：项目原创）
 - 检查更新读取 GitHub Releases：`https://github.com/156xsdc/ChainAI/releases`
 

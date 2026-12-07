@@ -146,6 +146,27 @@ src/
 - macOS 首次启动会自动把历史散落的数据库收敛到规范路径（原件留在 `legacy-db-backup/`，不删除）
 - 设置 → 数据管理 → 「打开数据目录」可在访达中直接定位
 
+## 🚢 分支与发布
+
+- `main` 是唯一主干；日常改动走 `feat/*` / `fix/*` 短命分支，合完即删
+- 平台差异只用代码内的条件判断表达（`#[cfg(target_os)]`、平台 `tauri.*.conf.json`、UA 判断），不为某个平台维护长期分支
+
+```bash
+# 1. 改版本号（会同步 package.json / package-lock / tauri.conf / Cargo.toml / Cargo.lock）
+npm run bump 0.1.0
+
+# 2. 提交并打 tag
+git add -A && git commit -m "chore(release): 0.1.0"
+git tag v0.1.0 && git push origin main --tags
+```
+
+打 tag 后 GitHub Actions（`.github/workflows/release.yml`）会在 macOS 与 Windows
+上并行构建，把 `tongtu_<ver>_aarch64.dmg` 与 `tongtu_<ver>_x64-setup.exe`
+挂到**同一个 Release**（草稿，检查后手动发布）。
+推 PR / 推 main 会跑 `.github/workflows/ci.yml`（类型检查 + 测试）。
+
+> 构建前请确认 `tauri.conf.json` 的版本与 tag 一致 —— CI 会校验，不一致直接失败。
+
 ## 📄 更多
 
 - 版本历史见 [CHANGELOG.md](./CHANGELOG.md)

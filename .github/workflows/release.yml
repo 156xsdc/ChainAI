@@ -1,0 +1,70 @@
+name: Release
+
+# 打 tag（v0.1.0）后自动构建 macOS 与 Windows 安装包，挂到同一个 GitHub Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            # 项目默认 bundle.targets 是 Windows 的 nsis，macOS 必须显式指定
+            args: "--bundles app,dmg"
+          - os: windows-latest
+            args: "--bundles nsis"
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # tag 与 tauri.conf.json 的版本必须一致，否则应用内「检查更新」会错乱
+      - name: Check version matches tag
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "tag=$TAG version=$VER"
+          if [ "v$VER" != "$TAG" ]; then
+            echo "::error::版本不一致：tauri.conf.json=$VER，tag=$TAG。先跑 npm run bump $TAG 再打 tag。"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Typecheck & test
+        run: |
+          npx tsc --noEmit
+          npm test
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # macOS 必须 ad-hoc 签名，否则 Apple Silicon 上产物会「已损坏」
+          APPLE_SIGNING_IDENTITY: "-"
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "通途 ${{ github.ref_name }}"
+          releaseBody: |
+            桌面端树状对话 AI 应用。详见仓库 CHANGELOG。
+            - macOS：下载 `.dmg`，拖入「应用程序」，首次右键 → 打开（未公证）
+            - Windows：下载 `-setup.exe`，安装时 SmartScreen 提示选「仍要运行」（未签名）
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

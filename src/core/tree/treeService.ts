@@ -317,7 +317,12 @@ export class TreeService {
       content: string;
       createdAt: string;
     }> = [];
-    const seen = new Set<string>();
+    // ⚠️ 跨链去重要按「节点 + 角色」而不是只按 nodeId：
+    // 一个节点会产出两条消息（问题 / 回答），只按 nodeId 去重会把回答整条丢掉，
+    // 合并节点的上下文就只剩一串没有答案的问题。
+    const seenMessages = new Set<string>();
+    // 给 pushNodeMessages 用的节点级去重（避免自身消息重复）
+    const seenNodes = new Set<string>();
     const n = Math.max(1, perChainCount);
     for (const p of parents) {
       // 该父链从根到父的完整路径（含父自身）
@@ -347,15 +352,16 @@ export class TreeService {
           });
         }
       }
-      // 每条链取最近 N 条消息
+      // 每条链取最近 N 条消息（按 节点+角色 跨链去重，共享祖先只保留一次）
       for (const e of chain.slice(-n)) {
-        if (seen.has(e.nodeId)) continue;
-        seen.add(e.nodeId);
+        const key = `${e.nodeId}:${e.role}`;
+        if (seenMessages.has(key)) continue;
+        seenMessages.add(key);
         entries.push(e);
       }
     }
     // 合并节点自身消息
-    await this.pushNodeMessages(nodeId, seen, entries);
+    await this.pushNodeMessages(nodeId, seenNodes, entries);
     entries.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return entries.map((e) => ({
       role: e.role,

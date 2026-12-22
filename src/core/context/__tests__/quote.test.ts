@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { applyQuote, describeQuotePosition } from "../outgoing";
+import {
+  applyQuote,
+  describeQuotePosition,
+  locateQuote,
+  normalizeForMatch,
+} from "../outgoing";
 import type { ContextMessage } from "../builder";
 
 const ANSWER = `第一段：介绍背景与研究动机。
@@ -91,5 +96,62 @@ describe("applyQuote（就地标记）", () => {
   it("没有引用文本时原样返回", () => {
     const input = messages();
     expect(applyQuote(input, "q", "", null, null)).toBe(input);
+  });
+});
+
+describe("normalizeForMatch（渲染文本匹配）", () => {
+  it("去掉强调、行内代码、列表符号、标题与链接", () => {
+    const md = "## 标题\n\n- **加粗** 与 `code()`\n- 链接 [文档](https://x.y)";
+    const flat = normalizeForMatch(md);
+    expect(flat).toContain("标题");
+    expect(flat).toContain("加粗 与 code()");
+    expect(flat).toContain("链接 文档");
+    expect(flat).not.toContain("**");
+    expect(flat).not.toContain("`");
+    expect(flat).not.toContain("- ");
+  });
+});
+
+describe("locateQuote（Markdown 答案里的引用定位）", () => {
+  const MD_ANSWER = [
+    "## 方法",
+    "",
+    "这里用了 **高效液相色谱（HPLC）** 来检测微囊藻毒素。",
+    "",
+    "1. 取样",
+    "2. 离心",
+  ].join("\n");
+
+  it("原文能直接命中时用 exact（哪怕这段被 ** 包裹，子串仍存在）", () => {
+    const bold = locateQuote(MD_ANSWER, "高效液相色谱（HPLC）");
+    expect(bold?.mode).toBe("exact");
+    expect(bold?.target).toBe("高效液相色谱（HPLC）");
+
+    const exact = locateQuote(MD_ANSWER, "来检测微囊藻毒素");
+    expect(exact?.mode).toBe("exact");
+    expect(exact?.target).toBe("来检测微囊藻毒素");
+  });
+
+  it("选中渲染后文本（不含 ** / 列表符号）也能定位到段落", () => {
+    const loc = locateQuote(MD_ANSWER, "这里用了 高效液相色谱（HPLC） 来检测微囊藻毒素。");
+    expect(loc).not.toBeNull();
+    expect(loc?.mode).toBe("paragraph");
+    expect(loc?.index).toBe(2);
+    expect(loc?.target).toContain("高效液相色谱（HPLC）");
+
+    // 列表是连续行，会被视作同一段（段落 = 连续非空行）
+    const listItem = locateQuote(MD_ANSWER, "离心");
+    expect(listItem).not.toBeNull();
+    expect(listItem?.target).toContain("离心");
+  });
+
+  it("选区跨段：用逐渐缩短的前缀定位到起始段", () => {
+    const loc = locateQuote(MD_ANSWER, "来检测微囊藻毒素。取样 离心");
+    expect(loc).not.toBeNull();
+    expect(loc?.index).toBe(2);
+  });
+
+  it("完全对不上时返回 null（交给兜底逻辑）", () => {
+    expect(locateQuote(MD_ANSWER, "这段文字根本不存在")).toBeNull();
   });
 });

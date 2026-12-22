@@ -61,8 +61,12 @@ describe("prepareOutgoing", () => {
     expect(policy).toEqual({ mode: "count", count: 3 });
 
     const out = await prepareOutgoing(deps(), { nodeId: leaf });
-    // 3 条消息 = 2 条来自最后节点 + 1 条…（一问一答分开计）
-    expect(out.messages).toHaveLength(3);
+    // count=3 取最近 3 条消息：A3 / Q4 / A4。
+    // 但首条不过滤掉的话会以 assistant 开头 —— Anthropic 会 400
+    // （first message must use the "user" role），所以开头的 A3 会被丢弃。
+    expect(out.messages).toHaveLength(2);
+    expect(out.messages[0].role).toBe("user");
+    expect(out.messages[0].content).toBe("第4条对话内容，写长一点以便超过摘要预算的下限（40 字），用来验证压缩逻辑");
     expect(out.policy.mode).toBe("count");
   });
 
@@ -199,6 +203,56 @@ describe("prepareOutgoing", () => {
     expect(contents.some((c) => c === "被引用的老回答")).toBe(true);
     expect(contents[contents.length - 1]).toContain("【引用位置】");
     expect(contents[contents.length - 1]).toContain("⟦引用开始⟧");
+  });
+
+
+  it("不变量：首条非 system 消息必须是 user（截断只剩 assistant 时补回当前问题）", async () => {
+    // count=1 → 原文只剩最后一条 assistant，必须丢弃并补当前问题，否则 Anthropic 400
+    await repos.trees.updatePolicy(treeId, { inheritMode: "count", inheritCount: 1 });
+    const leaf = await buildChain(3);
+    const out = await prepareOutgoing(deps(), { nodeId: leaf });
+    const first = out.messages.find((m) => m.role !== "system");
+    expect(first?.role).toBe("user");
+  });
+
+  it("合并节点：两条父链的问答都在上下文里，共享祖先只出现一次", async () => {
+    // 共享根 R → A1 → A2，以及 R → B1；合并 A2 与 B1
+    const mk = async (q: string, a: string) =>
+      repos.nodes.createNode({ question: q, answer: a, treeId });
+    const R = await mk("根问题", "根回答");
+    const A1 = await mk("A1问题", "A1回答");
+    const A2 = await mk("A2问题", "A2回答");
+    const B1 = await mk("B1问题", "B1回答");
+    await repos.nodes.addEdge(R.id, A1.id);
+    await repos.nodes.addEdge(A1.id, A2.id);
+    await repos.nodes.addEdge(R.id, B1.id);
+
+    const merged = await treeService.createMerge([A2.id, B1.id], {
+      treeId,
+    });
+    await repos.nodes.updateNode(merged.node.id, { question: "合并后的追问" });
+
+    const out = await prepareOutgoing(deps(), {
+      nodeId: merged.node.id,
+      compression: { enabled: false, recentKeep: 5 },
+    });
+
+    // 关键回归：回答（assistant）必须也在 —— 此前按 nodeId 去重会把回答整条丢掉
+    const contents = out.messages.map((m) => `${m.role}:${m.content}`);
+    expect(contents).toEqual([
+      "user:根问题",
+      "assistant:根回答",
+      "user:A1问题",
+      "assistant:A1回答",
+      "user:A2问题",
+      "assistant:A2回答",
+      "user:B1问题",
+      "assistant:B1回答",
+      "user:合并后的追问",
+    ]);
+    expect(out.isMerge).toBe(true);
+    // 共享祖先的问答只出现一次（不是两遍）
+    expect(contents.filter((c) => c === "assistant:根回答")).toHaveLength(1);
   });
 
   it("摘要以 system 消息注入，且只有一条", async () => {

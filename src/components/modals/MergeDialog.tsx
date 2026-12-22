@@ -39,6 +39,21 @@ export function MergeDialog({
         })
       );
       setParents(list);
+
+      // 继承条数默认跟随当前树策略（此前写死 10，和树设置脱节）
+      const cs = useChatStore.getState();
+      const tree = cs.currentTreeId
+        ? await repos.trees.getById(cs.currentTreeId)
+        : null;
+      if (tree && tree.inheritMode === "count") {
+        setInheritCount(tree.inheritCount);
+      } else if (!tree) {
+        const fallback = await repos.settings.get<number>(
+          "ai.defaultInheritCount",
+          5
+        );
+        setInheritCount(fallback);
+      }
     })();
   }, [open, parentNodeIds, repos]);
 

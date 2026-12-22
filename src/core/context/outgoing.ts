@@ -71,33 +71,143 @@ export interface PrepareResult {
 const QUOTE_START = "⟦引用开始⟧";
 const QUOTE_END = "⟦引用结束⟧";
 
-/** 计算片段在整段回答中的位置描述：第几段 / 共几段 */
+/**
+ * 归一化成「渲染后的样子」，用于匹配用户选中的文本
+ *
+ * 关键：用户拖选的是**渲染后的纯文本**（`**加粗**` 显示为 `加粗`、`- 列表` 没有 `-`、
+ * 行内代码没有反引号、链接没有 URL），而节点里存的是**原始 Markdown**。
+ * 直接用 indexOf 匹配经常失败 → 位置算不出来、就地标记失败。
+ */
+export function normalizeForMatch(text: string): string {
+  if (!text) return "";
+  return (
+    text
+      // 代码围栏：保留内容（模型和用户看到的都是代码本身）
+      .replace(/```[\w-]*\n?([\s\S]*?)```/g, "$1")
+      // 行内代码
+      .replace(/`([^`]*)`/g, "$1")
+      // 图片 / 链接：保留文字
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      // 加粗 / 斜体 / 删除线
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/__([^_]+)__/g, "$1")
+      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1")
+      .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
+      .replace(/~~([^~]+)~~/g, "$1")
+      // 行首符号：标题、引用、列表、有序列表
+      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+      .replace(/^\s{0,3}>\s?/gm, "")
+      .replace(/^\s{0,3}[-*+]\s+/gm, "")
+      .replace(/^\s{0,3}\d+[.)]\s+/gm, "")
+      // 表格分隔线
+      .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/gm, "")
+      // 空白归一
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+/** 按空行把回答切成段落，同时记录每段在原文里的偏移 */
+function splitParagraphs(fullText: string): Array<{
+  raw: string;
+  start: number;
+}> {
+  const out: Array<{ raw: string; start: number }> = [];
+  const re = /[^\n]+(?:\n(?!\s*\n)[^\n]+)*/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(fullText)) !== null) {
+    out.push({ raw: m[0], start: m.index });
+  }
+  return out.length > 0 ? out : [{ raw: fullText, start: 0 }];
+}
+
+export interface QuoteLocation {
+  /** 段落序号（1-based） */
+  index: number;
+  total: number;
+  /** 该段在原文中的大致位置（0~100） */
+  percent: number;
+  /** 命中方式：exact = 原文精确包含；paragraph = 段落级（Markdown 归一后命中） */
+  mode: "exact" | "paragraph";
+  /** 需要就地标记的原文片段（exact 时是选中文本；paragraph 时是整段） */
+  target: string;
+}
+
+/**
+ * 在回答里定位被引用的片段。
+ * 先试原文精确匹配；失败则按「归一化后的段落」匹配（解决 Markdown 渲染差异）。
+ */
+export function locateQuote(
+  fullText: string,
+  snippet: string
+): QuoteLocation | null {
+  if (!fullText || !snippet) return null;
+  const total = splitParagraphs(fullText).length;
+
+  // 1) 原文精确包含：最精确
+  const at = fullText.indexOf(snippet);
+  if (at >= 0) {
+    const paragraphs = splitParagraphs(fullText);
+    let index = paragraphs.length;
+    for (let i = 0; i < paragraphs.length; i++) {
+      const start = paragraphs[i].start;
+      const end = start + paragraphs[i].raw.length;
+      if (at >= start && at <= end) {
+        index = i + 1;
+        break;
+      }
+    }
+    return {
+      index,
+      total,
+      percent: Math.round((at / Math.max(1, fullText.length)) * 100),
+      mode: "exact",
+      target: snippet,
+    };
+  }
+
+  // 2) 归一化后按段落匹配（选中文本来自渲染结果，不含 Markdown 符号）
+  const normSnippet = normalizeForMatch(snippet);
+  if (!normSnippet) return null;
+  const paragraphs = splitParagraphs(fullText);
+
+  // 选区可能跨段：先整段找，再逐级用更短的"前缀"去匹配段落开头
+  const probes: string[] = [];
+  for (const len of [normSnippet.length, 24, 12, 6]) {
+    const probe = normSnippet.slice(0, Math.min(len, normSnippet.length));
+    if (probe.length >= 4 && !probes.includes(probe)) probes.push(probe);
+  }
+
+  for (const probe of probes) {
+    for (let i = 0; i < paragraphs.length; i++) {
+      const normPara = normalizeForMatch(paragraphs[i].raw);
+      if (!normPara) continue;
+      if (normPara.includes(probe)) {
+        return {
+          index: i + 1,
+          total,
+          percent: Math.round(
+            (paragraphs[i].start / Math.max(1, fullText.length)) * 100
+          ),
+          mode: "paragraph",
+          target: paragraphs[i].raw,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/** 位置描述（兼容旧调用）：第几段 / 共几段 / 百分比 */
 export function describeQuotePosition(
   fullText: string,
   snippet: string
 ): { index: number; total: number; percent: number } | null {
-  if (!fullText || !snippet) return null;
-  const at = fullText.indexOf(snippet);
-  if (at < 0) return null;
-  const paragraphs = fullText.split(/\n{2,}/);
-  let cursor = 0;
-  for (let i = 0; i < paragraphs.length; i++) {
-    const start = cursor;
-    const end = start + paragraphs[i].length;
-    if (at >= start && at <= end) {
-      return {
-        index: i + 1,
-        total: paragraphs.length,
-        percent: Math.round((at / Math.max(1, fullText.length)) * 100),
-      };
-    }
-    cursor = end + 2; // 分隔的空行
-  }
-  return {
-    index: paragraphs.length,
-    total: paragraphs.length,
-    percent: Math.round((at / Math.max(1, fullText.length)) * 100),
-  };
+  const loc = locateQuote(fullText, snippet);
+  return loc
+    ? { index: loc.index, total: loc.total, percent: loc.percent }
+    : null;
 }
 
 /**
@@ -151,20 +261,34 @@ export function applyQuote(
 
   if (targetIndex >= 0) {
     const target = next[targetIndex];
-    const pos = describeQuotePosition(target.content, quoteText);
-    const marked = target.content.replace(
-      quoteText,
-      `${QUOTE_START}${quoteText}${QUOTE_END}`
-    );
-    const where = pos
-      ? `第 ${pos.index}/${pos.total} 段，约在原文 ${pos.percent}% 处`
-      : "上文";
-    next[targetIndex] = { ...target, content: marked };
+    const loc = locateQuote(target.content, quoteText);
+
+    if (loc) {
+      // exact：把选中文本原样包起来；paragraph：整段包起来（Markdown 渲染差异导致无法精确匹配时）
+      next[targetIndex] = {
+        ...target,
+        content: target.content.replace(
+          loc.target,
+          `${QUOTE_START}${loc.target}${QUOTE_END}`
+        ),
+      };
+      const where = `第 ${loc.index}/${loc.total} 段，约在原文 ${loc.percent}% 处`;
+      next.push({
+        role: "user",
+        content:
+          `上文我用 ⟦引用开始⟧ ⟦引用结束⟧ 标出了引用范围（${where}）。` +
+          `请结合该处上下文回答：${question}`,
+      });
+      return next;
+    }
+
+    // 回答在上下文里，但片段定位不到（可能被压缩摘要覆盖）：
+    // 原样贴出片段，避免"引用了却没带上内容"
     next.push({
       role: "user",
       content:
-        `上文我用 ⟦引用开始⟧ ⟦引用结束⟧ 标出了引用范围（${where}）。` +
-        `请结合该处上下文回答：${question}`,
+        `【引用片段】（来自上文回答）\n${QUOTE_START}${quoteText}${QUOTE_END}\n\n` +
+        `请结合上文回答：${question}`,
     });
     return next;
   }
@@ -172,9 +296,9 @@ export function applyQuote(
   // 3) 引用来源不在当前上下文（跨分支 / 历史版本）：
   //    先补上出处问答（此时上下文里没有，不算重复），再标出片段位置
   const sourceAnswer = quoteNode?.answer ?? "";
-  const pos = describeQuotePosition(sourceAnswer, quoteText);
-  const where = pos
-    ? `第 ${pos.index}/${pos.total} 段，约在原文 ${pos.percent}% 处`
+  const loc = locateQuote(sourceAnswer, quoteText);
+  const where = loc
+    ? `第 ${loc.index}/${loc.total} 段，约在原文 ${loc.percent}% 处`
     : "出处见下";
   if (quoteNode?.question) {
     next.push({
@@ -334,6 +458,14 @@ export async function prepareOutgoing(
       }
     }
   }
+  // 首条非 system 消息必须是 user：按条数截断（或合并上下文里的最近原文）可能正好
+  // 从某条「回答」开始，Anthropic 会直接 400（first message must use the "user" role）。
+  // 丢掉开头没有问题的回答 —— 它本来也缺少上下文。
+  while (messages.length > 0 && messages[0].role === "assistant") {
+    messages.shift();
+  }
+  // 丢弃后可能一条不剩（例如 count=1 且原文最后一条是回答）：
+  // 这时必须补回当前问题，否则会发出空消息列表（API 直接报错）
   if (messages.length === 0 && question) {
     messages.push({ role: "user", content: question });
   }

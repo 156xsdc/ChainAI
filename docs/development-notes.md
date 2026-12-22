@@ -313,3 +313,57 @@ tag 指向的 commit 必须满足 `tauri.conf.json` 的 version == tag（CI 会�
 | Release 上传 403 | `GITHUB_TOKEN` 默认只读 | workflow 声明 `permissions: contents: write`，且仓库 Settings → Actions 设为 Read and write |
 | 手动触发时版本校验必挂 | `workflow_dispatch` 的 `github.ref_name` 是分支名 | 校验步骤加 `if: startsWith(github.ref, 'refs/tags/')` |
 | macOS 构建在 CI 失败 | 项目默认 `bundle.targets` 是 Windows 的 `nsis` | macOS 用 `--bundles app,dmg` |
+
+---
+
+## 9. 只留 Windows 开发 + CI 出 macOS 包（推荐工作方式）
+
+Tauri **不支持从 Windows 交叉编译 macOS 安装包**（链接、签名、dmg 打包都需要 macOS 工具链）。
+但也不需要一台 Mac —— CI 的 `macos-latest` runner 就是那台"Mac"：
+
+| 做什么 | 在哪做 |
+|---|---|
+| 写代码、跑测试、调 UI | Windows（`npm run tauri dev` / `npm test`） |
+| 出 Windows 安装包 | Windows 本机 `npm run tauri build`，或等 CI |
+| 出 macOS 安装包 | GitHub Actions：推 `v*` tag → 双矩阵 → 草稿 Release 里的 `.dmg` |
+
+> 本地 mac 工程可以删掉（git 里有全部历史，随时可 clone）；**删之前确认 `git status` 干净**。
+> 注意区分：项目目录可删；`~/Library/Application Support/com.16576.chainai/` 与 `/Applications/tongtu.app`
+> 是应用数据/安装体，删了软件和数据就没了。
+
+### 还需要在本机 Mac 构建时（旁路）
+
+```bash
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
+APPLE_SIGNING_IDENTITY="-" \
+npm run tauri build -- --bundles app,dmg
+# 安装（旧版先挪走备份）
+mv /Applications/tongtu.app /tmp/tongtu-old.app
+ditto src-tauri/target/release/bundle/macos/tongtu.app /Applications/tongtu.app
+```
+
+- 两个环境变量都不能省（见 §1 / §8）
+- Windows 机器上跑测试需要 MSVC（`better-sqlite3` 原生编译），macOS 专用变量在 Windows 上不需要
+
+### 网络与凭据（本机注意）
+
+- git push 走 HTTPS，凭据在 macOS keychain；GitHub API 写操作可用
+  `printf "protocol=https\nhost=github.com\n\n" | git credential fill` 取 token（**勿打印**）
+- 网络偶发超时：重试，或加 `-c http.version=HTTP/1.1`
+
+### mac 专属改动怎么验证
+
+标题栏、Dock `Reopen`、窗口 Overlay 这类 macOS 专属逻辑，在 Windows 上只能靠类型检查与 CI 产物验证：
+
+1. 推 tag → 等草稿 Release → 下载 dmg 实测（约 5–8 分钟）
+2. 或临时加一个 PR 触发的"只构建不上传"任务（可选，目前没有）
+
+### 关键设计速查
+
+- 数据目录：统一 `app_config_dir`（macOS `~/Library/Application Support/com.16576.chainai/`，Windows `%APPDATA%\com.16576.chainai\`）
+- 迁移：只拷主库，永不单独拷 `-wal/-shm`；三类迁移都幂等、原件保留
+- 上下文：`core/context/` 的 plan/materialize（预算驱动压缩）+ policy（分支>树>全局）+ outgoing（发送/重生成/预检同一流水线）
+- 引用：命中上下文时**就地标记** `⟦引用开始⟧…⟦引用结束⟧` + 「第 N/M 段」（Markdown 归一后定位）
+- 合并：多父 DAG，每链最近 N 条、按「节点+角色」去重、按时间排序
+- 上下文窗口：`ProviderConfig.contextLimit` → 全局自动学习值 → 8000
+- AI：多提供商适配 + `core/ai/multimodal.ts`（图片）

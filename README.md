@@ -85,7 +85,7 @@ npm run tauri build -- --bundles app,dmg # macOS：生成 .app 与 .dmg
 ## 🧪 测试
 
 ```bash
-npm test          # vitest 全量运行（241 个用例）
+npm test          # vitest 全量运行（272 个用例）
 npm run build     # tsc 类型检查 + vite 生产构建
 ```
 

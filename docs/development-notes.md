@@ -294,6 +294,10 @@ tag 指向的 commit 必须满足 `tauri.conf.json` 的 version == tag（CI 会�
 | 引用后模型答非所问、回答重复出现两次 | 把被引用节点的「问题 + 回答」整段搬到对话末尾，破坏了时间顺序 | 命中上下文时**就地标记** `⟦引用开始⟧…⟦引用结束⟧` + 段落位置；未命中才补出处 |
 | 改了「最大 Token」但预检永远 8000 | 「最大 Token」是 `maxTokens`（输出上限），预检读的是 `ai.contextLimit` | 新增 `ProviderConfig.contextLimit`；解析顺序 配置 → 自动学习 → 8000 |
 | 长对话首字很慢 | 每轮都为同一段历史重新生成摘要 | 设置里可关闭压缩；根治需「滚动摘要 + 缓存」（未做） |
+| 引用「不按原位置」、回答被重复贴一遍 | 拖选的是渲染后的纯文本，节点存的是原始 Markdown，`indexOf` 匹配失败 | `normalizeForMatch` 归一后定位；`locateQuote` 三级（原文精确 → 段落 → 跨段前缀） |
+| 合并后模型只看到问题、没有回答 | `getMergeContextPath` 跨链去重只按 `nodeId`，同一节点的「回答」被当重复跳过 | 按「节点+角色」去重（共享祖先仍只出现一次） |
+| Anthropic 400 `first message must use the "user" role` | 按条数截断后首条可能正好是 assistant | 丢弃开头的孤立回答；若因此为空，补回当前问题 |
+| 合并对话框的继承条数一直是 10 | 初值写死，没读树策略 | 打开时按当前树策略预填 |
 
 ### 数据 / 迁移
 
